@@ -23,7 +23,7 @@ def _ssl_context() -> ssl.SSLContext | bool:
 
     Rucio auth servers at CERN use a certificate chain that is not in the
     standard system CA bundle.  The rucio client resolves this via X509_CERT_DIR;
-    we do the same so the httpx poller can verify those certificates.
+    we do the same so the httpx2 poller can verify those certificates.
     """
     cert_dir = os.environ.get("X509_CERT_DIR")
     if cert_dir and Path(cert_dir).is_dir():
