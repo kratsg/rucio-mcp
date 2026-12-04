@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 @pytest.fixture
 def rule_tools() -> dict[str, Any]:
     mcp = MCPServer("test")
-    register(mcp)
+    register(mcp, read_only=False)
     return {tool.name: tool for tool in mcp._tool_manager.list_tools()}
 
 
@@ -31,6 +31,17 @@ def registered_tools(
 
 
 class TestRuleToolsRegistration:
+    def test_read_only_registers_only_query_tools(self) -> None:
+        mcp = MCPServer("test")
+        register(mcp, read_only=True)
+        names = {tool.name for tool in mcp._tool_manager.list_tools()}
+        assert names == {
+            "rucio_list_did_rules",
+            "rucio_get_replication_rule",
+            "rucio_list_rule_history",
+            "rucio_list_replication_rules",
+        }
+
     def test_read_only_tools_declare_read_only_annotations(
         self, rule_tools: dict[str, Any]
     ) -> None:

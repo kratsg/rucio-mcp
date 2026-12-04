@@ -285,20 +285,6 @@ def ping_server(site: str = "escape", rucio_cfg: Path | None = None) -> None:
     sys.stdout.write("status: ok\n")
 
 
-def _withhold_write_tools(mcp: MCPServer) -> None:
-    """Remove every tool not annotated ``read_only_hint=True`` from *mcp*.
-
-    ``--read-only`` withholds write tools instead of listing tools it would
-    always refuse, so every tool a read-only server lists carries
-    ``readOnlyHint: true``.  Filtering on the annotation (rather than a list of
-    names) keeps a future write tool from slipping through.
-    """
-    # MCPServer.list_tools() is async; the builders that call this are not.
-    for tool in mcp._tool_manager.list_tools():  # pylint: disable=protected-access
-        if tool.annotations is None or tool.annotations.read_only_hint is not True:
-            mcp.remove_tool(tool.name)
-
-
 def _make_stdio_mcp(
     read_only: bool = False, site_name: str = "escape"
 ) -> _InstrumentedFastMCP:
@@ -334,7 +320,6 @@ def _make_stdio_mcp(
         replicas,
         scopes,
         rses,
-        rules,
         account,
         proxy,
         locks,
@@ -342,9 +327,8 @@ def _make_stdio_mcp(
         subscriptions,
     ]:
         _module.register(mcp)
+    rules.register(mcp, read_only=read_only)
     ping.register(mcp, transport="stdio")
-    if read_only:
-        _withhold_write_tools(mcp)
 
     register_resources(mcp, site_name, preset.nomenclature_resource)
     return mcp
@@ -419,16 +403,14 @@ def _make_site_mcp(
         replicas,
         scopes,
         rses,
-        rules,
         account,
         locks,
         rucio_requests,
         subscriptions,
     ]:
         _module.register(mcp)
+    rules.register(mcp, read_only=read_only)
     ping.register(mcp, transport="http")
-    if read_only:
-        _withhold_write_tools(mcp)
     register_resources(mcp, site_name, preset.nomenclature_resource)
     return mcp, provider, cache
 
@@ -482,7 +464,6 @@ def _make_shared_secret_mcp(
         replicas,
         scopes,
         rses,
-        rules,
         account,
         proxy,
         locks,
@@ -490,9 +471,8 @@ def _make_shared_secret_mcp(
         subscriptions,
     ]:
         _module.register(mcp)
+    rules.register(mcp, read_only=read_only)
     ping.register(mcp, transport="stdio")
-    if read_only:
-        _withhold_write_tools(mcp)
     register_resources(mcp, site_name, preset.nomenclature_resource)
     return mcp
 
@@ -553,16 +533,14 @@ def _make_broker_mcp(
         replicas,
         scopes,
         rses,
-        rules,
         account,
         locks,
         rucio_requests,
         subscriptions,
     ]:
         _module.register(mcp)
+    rules.register(mcp, read_only=read_only)
     ping.register(mcp, transport="stdio")
-    if read_only:
-        _withhold_write_tools(mcp)
     register_resources(mcp, site_name, preset.nomenclature_resource)
     return mcp
 

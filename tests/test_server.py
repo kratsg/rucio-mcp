@@ -17,6 +17,7 @@ from rucio_mcp.presets import PRESETS
 from rucio_mcp.server import (
     _build_instructions,
     _InstrumentedFastMCP,
+    _make_broker_mcp,
     _make_shared_secret_mcp,
     _make_site_mcp,
     _make_stdio_mcp,
@@ -658,12 +659,28 @@ class TestReadOnlyWithholdsWriteTools:
     """--read-only must withhold write tools from tools/list, not only refuse them.
 
     A tool the server will always refuse should not be offered to the client:
-    in read-only mode every listed tool carries readOnlyHint: true.
+    in read-only mode every listed tool carries readOnlyHint: true.  Checking
+    the annotation of every listed tool (not only the known write tools) is
+    what catches a future write tool registered outside the read_only skip.
     """
 
-    @pytest.fixture(params=["stdio", "site", "shared_secret"])
+    @pytest.fixture(params=["stdio", "site", "shared_secret", "broker"])
     def make_mcp(self, request, oidc_rucio_cfg_server):
+        if request.param == "broker":
+            pytest.importorskip("af_credentials.verifier")
+
         def _make(read_only: bool) -> MCPServer:
+            if request.param == "broker":
+                return _make_broker_mcp(
+                    site_name="escape",
+                    cfg=RucioCfg.from_path(oidc_rucio_cfg_server),
+                    read_only=read_only,
+                    resource_url="http://localhost:8000/site/escape",
+                    broker_url="http://broker.invalid",
+                    jwks_url="http://broker.invalid/.well-known/jwks.json",
+                    issuer="http://broker.invalid",
+                    audience="rucio",
+                )
             if request.param == "stdio":
                 return _make_stdio_mcp(read_only=read_only)
             if request.param == "site":

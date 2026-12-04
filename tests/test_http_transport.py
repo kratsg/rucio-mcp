@@ -905,6 +905,7 @@ class TestBrokerMode:
         assert tools
         for tool in tools:
             assert tool["annotations"]["readOnlyHint"] is True, tool["name"]
+        assert "rucio_add_rule" not in {tool["name"] for tool in tools}
 
 
 class TestServeBrokerValidation:
