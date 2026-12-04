@@ -1,4 +1,4 @@
-# rucio-mcp v0.11.0
+# rucio-mcp v0.11.1
 
 [![Actions Status][actions-badge]][actions-link]
 [![Documentation Status][rtd-badge]][rtd-link]
