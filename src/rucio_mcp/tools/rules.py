@@ -149,8 +149,13 @@ class RucioDenyRuleResult(BaseModel):
     denied: bool
 
 
-def register(mcp: MCPServer) -> None:
-    """Register replication rule tools with the MCP server."""
+def register(mcp: MCPServer, *, read_only: bool) -> None:
+    """Register replication rule tools with the MCP server.
+
+    With *read_only*, only the query tools are registered: ``--read-only``
+    withholds the write tools from ``tools/list`` instead of listing tools it
+    would always refuse.
+    """
 
     @mcp.tool(
         annotations=ToolAnnotations(
@@ -419,6 +424,10 @@ def register(mcp: MCPServer) -> None:
             content=[TextContent(type="text", text=text)],
             structured_content=payload.model_dump(mode="json"),
         )
+
+    # Every tool below this point modifies Rucio state.
+    if read_only:
+        return
 
     @mcp.tool(
         annotations=ToolAnnotations(

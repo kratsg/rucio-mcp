@@ -17,6 +17,8 @@ from rucio_mcp.presets import PRESETS
 from rucio_mcp.server import (
     _build_instructions,
     _InstrumentedFastMCP,
+    _make_broker_mcp,
+    _make_shared_secret_mcp,
     _make_site_mcp,
     _make_stdio_mcp,
     _preflight_check,
@@ -640,6 +642,77 @@ class TestEveryToolDeclaresAnnotationsAndOutputSchema:
         assert delete_annotations is not None
         assert delete_annotations.read_only_hint is False
         assert delete_annotations.destructive_hint is True
+
+
+_WRITE_TOOLS = {
+    "rucio_add_rule",
+    "rucio_delete_rule",
+    "rucio_update_rule",
+    "rucio_reduce_rule",
+    "rucio_move_rule",
+    "rucio_approve_rule",
+    "rucio_deny_rule",
+}
+
+
+class TestReadOnlyWithholdsWriteTools:
+    """--read-only must withhold write tools from tools/list, not only refuse them.
+
+    A tool the server will always refuse should not be offered to the client:
+    in read-only mode every listed tool carries readOnlyHint: true.  Checking
+    the annotation of every listed tool (not only the known write tools) is
+    what catches a future write tool registered outside the read_only skip.
+    """
+
+    @pytest.fixture(params=["stdio", "site", "shared_secret", "broker"])
+    def make_mcp(self, request, oidc_rucio_cfg_server):
+        if request.param == "broker":
+            pytest.importorskip("af_credentials.verifier")
+
+        def _make(read_only: bool) -> MCPServer:
+            if request.param == "broker":
+                return _make_broker_mcp(
+                    site_name="escape",
+                    cfg=RucioCfg.from_path(oidc_rucio_cfg_server),
+                    read_only=read_only,
+                    resource_url="http://localhost:8000/site/escape",
+                    broker_url="http://broker.invalid",
+                    jwks_url="http://broker.invalid/.well-known/jwks.json",
+                    issuer="http://broker.invalid",
+                    audience="rucio",
+                )
+            if request.param == "stdio":
+                return _make_stdio_mcp(read_only=read_only)
+            if request.param == "site":
+                mcp, _, _ = _make_site_mcp(
+                    site_name="escape",
+                    cfg=RucioCfg.from_path(oidc_rucio_cfg_server),
+                    resource_url="http://localhost:8000/site/escape",
+                    read_only=read_only,
+                )
+                return mcp
+            return _make_shared_secret_mcp(
+                site_name="escape",
+                read_only=read_only,
+                resource_url="http://localhost:8000/site/escape",
+                secret="s3cr3t",
+            )
+
+        return _make
+
+    def test_read_only_lists_only_read_only_tools(self, make_mcp) -> None:
+        mcp = make_mcp(read_only=True)
+        tools = mcp._tool_manager.list_tools()
+        assert tools
+        for tool in tools:
+            assert tool.annotations is not None, tool.name
+            assert tool.annotations.read_only_hint is True, tool.name
+        assert _WRITE_TOOLS.isdisjoint(tool.name for tool in tools)
+
+    def test_writable_lists_write_tools(self, make_mcp) -> None:
+        mcp = make_mcp(read_only=False)
+        names = {tool.name for tool in mcp._tool_manager.list_tools()}
+        assert names >= _WRITE_TOOLS
 
 
 class TestResolveCfgPath:

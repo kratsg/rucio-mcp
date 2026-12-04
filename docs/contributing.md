@@ -207,7 +207,13 @@ pixi run build && pixi run build-check   # confirms the .cfg ships in the wheel
 
 ## Write-protected tools
 
-Tools that modify Rucio state must check the `--read-only` flag before
+Tools that modify Rucio state declare `read_only_hint=False` and are not
+registered under `--read-only`: their module's `register()` takes a keyword-only
+`read_only` argument and skips them when it is set (see the
+`if read_only: return` in `tools/rules.py`), and every server builder passes it.
+A test asserts that every tool a read-only server lists carries
+`read_only_hint=True`, so a write tool registered outside that skip fails the
+suite. As defense in depth, write tools also check the `--read-only` flag before
 executing:
 
 ```python

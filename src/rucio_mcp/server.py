@@ -320,7 +320,6 @@ def _make_stdio_mcp(
         replicas,
         scopes,
         rses,
-        rules,
         account,
         proxy,
         locks,
@@ -328,6 +327,7 @@ def _make_stdio_mcp(
         subscriptions,
     ]:
         _module.register(mcp)
+    rules.register(mcp, read_only=read_only)
     ping.register(mcp, transport="stdio")
 
     register_resources(mcp, site_name, preset.nomenclature_resource)
@@ -403,13 +403,13 @@ def _make_site_mcp(
         replicas,
         scopes,
         rses,
-        rules,
         account,
         locks,
         rucio_requests,
         subscriptions,
     ]:
         _module.register(mcp)
+    rules.register(mcp, read_only=read_only)
     ping.register(mcp, transport="http")
     register_resources(mcp, site_name, preset.nomenclature_resource)
     return mcp, provider, cache
@@ -464,7 +464,6 @@ def _make_shared_secret_mcp(
         replicas,
         scopes,
         rses,
-        rules,
         account,
         proxy,
         locks,
@@ -472,6 +471,7 @@ def _make_shared_secret_mcp(
         subscriptions,
     ]:
         _module.register(mcp)
+    rules.register(mcp, read_only=read_only)
     ping.register(mcp, transport="stdio")
     register_resources(mcp, site_name, preset.nomenclature_resource)
     return mcp
@@ -533,13 +533,13 @@ def _make_broker_mcp(
         replicas,
         scopes,
         rses,
-        rules,
         account,
         locks,
         rucio_requests,
         subscriptions,
     ]:
         _module.register(mcp)
+    rules.register(mcp, read_only=read_only)
     ping.register(mcp, transport="stdio")
     register_resources(mcp, site_name, preset.nomenclature_resource)
     return mcp
