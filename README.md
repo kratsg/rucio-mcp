@@ -347,8 +347,8 @@ for details and the platform-side configuration.
 ## Read-only mode
 
 Start the server with `--read-only` to block all write operations. Tools that
-create, modify, or delete replication rules will return an error instead of
-executing.
+create, modify, or delete replication rules are not registered, so clients never
+see them in the tool list; every listed tool carries `readOnlyHint: true`.
 
 ```bash
 rucio-mcp serve --read-only

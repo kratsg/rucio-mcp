@@ -207,8 +207,10 @@ pixi run build && pixi run build-check   # confirms the .cfg ships in the wheel
 
 ## Write-protected tools
 
-Tools that modify Rucio state must check the `--read-only` flag before
-executing:
+Tools that modify Rucio state must declare `read_only_hint=False`: under
+`--read-only` the server withholds every tool not annotated
+`read_only_hint=True` from the tool list. As defense in depth, they also check
+the `--read-only` flag before executing:
 
 ```python
 from rucio_mcp.tools._helpers import check_write_allowed

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import textwrap
 from typing import TYPE_CHECKING
@@ -793,7 +794,14 @@ class TestBrokerMode:
     """
 
     @pytest.fixture
-    def broker_client(self, monkeypatch: pytest.MonkeyPatch, oidc_rucio_cfg: Path):
+    def broker_client(
+        self,
+        request: pytest.FixtureRequest,
+        monkeypatch: pytest.MonkeyPatch,
+        oidc_rucio_cfg: Path,
+    ):
+        # Indirect parametrization selects read-only mode; writable by default.
+        read_only = getattr(request, "param", False)
         verifier_mod = pytest.importorskip("af_credentials.verifier")
 
         async def fake_verify(_self: object, token: str) -> object | None:
@@ -809,7 +817,7 @@ class TestBrokerMode:
             site_name="escape",
             cfg=RucioCfg.from_path(oidc_rucio_cfg),
             resource_url="http://127.0.0.1:8000",
-            read_only=False,
+            read_only=read_only,
             broker_url="http://broker.invalid",
             jwks_url="http://broker.invalid/.well-known/jwks.json",
             issuer="http://broker.invalid",
@@ -865,6 +873,38 @@ class TestBrokerMode:
     def test_no_bridge_route(self, broker_client: TestClient) -> None:
         resp = broker_client.get("/site/escape/bridge")
         assert resp.status_code == 404
+
+    @pytest.mark.parametrize("broker_client", [True], indirect=True)
+    def test_read_only_tools_list_withholds_write_tools(
+        self, broker_client: TestClient
+    ) -> None:
+        """--read-only lists only readOnlyHint tools over the wire (P5)."""
+        headers = {**_MCP_HEADERS, "Authorization": "Bearer good-token"}
+        init = broker_client.post("/site/escape/", json=_INITIALIZE, headers=headers)
+        assert init.status_code == 200
+        headers["mcp-session-id"] = init.headers["mcp-session-id"]
+        broker_client.post(
+            "/site/escape/",
+            json={"jsonrpc": "2.0", "method": "notifications/initialized"},
+            headers=headers,
+        )
+        resp = broker_client.post(
+            "/site/escape/",
+            json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+            headers=headers,
+        )
+        assert resp.status_code == 200
+        # The broker app streams responses as SSE; the JSON-RPC body is the
+        # single ``data:`` line.
+        (payload,) = [
+            line.removeprefix("data: ")
+            for line in resp.text.splitlines()
+            if line.startswith("data: ")
+        ]
+        tools = json.loads(payload)["result"]["tools"]
+        assert tools
+        for tool in tools:
+            assert tool["annotations"]["readOnlyHint"] is True, tool["name"]
 
 
 class TestServeBrokerValidation:
