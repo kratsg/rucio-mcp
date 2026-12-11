@@ -188,6 +188,34 @@ class TestCLIServe:
 
         assert captured["metrics_port"] == 9090
 
+    def test_max_concurrency_defaults_to_16(self) -> None:
+        captured: dict[str, object] = {}
+
+        def fake_serve(**kwargs: object) -> None:
+            captured.update(kwargs)
+
+        with (
+            patch("sys.argv", ["rucio-mcp", "serve"]),
+            patch("rucio_mcp.cli.serve", fake_serve),
+        ):
+            main()
+
+        assert captured["max_concurrency"] == 16
+
+    def test_max_concurrency_flag_forwarded_to_serve(self) -> None:
+        captured: dict[str, object] = {}
+
+        def fake_serve(**kwargs: object) -> None:
+            captured.update(kwargs)
+
+        with (
+            patch("sys.argv", ["rucio-mcp", "serve", "--max-concurrency", "4"]),
+            patch("rucio_mcp.cli.serve", fake_serve),
+        ):
+            main()
+
+        assert captured["max_concurrency"] == 4
+
     def test_multiple_sites_for_http_mode(self) -> None:
         captured: dict[str, object] = {}
 
