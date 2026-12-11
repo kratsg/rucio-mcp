@@ -147,7 +147,7 @@ async def assert_safe_url(
         raise CimdError(msg) from exc
     vetted: list[str] = []
     for info in infos:
-        addr = info[4][0]
+        addr = str(info[4][0])
         if _ip_blocked(ipaddress.ip_address(addr)):
             msg = f"CIMD host {host} resolves to non-public address {addr}"
             raise CimdError(msg)
