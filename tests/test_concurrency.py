@@ -25,9 +25,7 @@ _DELAY = 0.2
 def ping_tool() -> Any:
     mcp = MCPServer("test")
     register(mcp, transport="stdio")
-    return {tool.name: tool for tool in mcp._tool_manager.list_tools()}[
-        "rucio_ping"
-    ].fn
+    return {tool.name: tool for tool in mcp._tool_manager.list_tools()}["rucio_ping"].fn
 
 
 @pytest.fixture(autouse=True)
