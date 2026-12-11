@@ -410,7 +410,7 @@ def _self_signed_cert(hostname: str, tmp_path: Path) -> Path:
     """Write a self-signed cert + key (PEM, one file) valid only for *hostname*."""
     key = ec.generate_private_key(ec.SECP256R1())
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, hostname)])
-    now = datetime.datetime.now(datetime.timezone.utc)
+    now = datetime.datetime.now(datetime.UTC)
     cert = (
         x509.CertificateBuilder()
         .subject_name(name)
