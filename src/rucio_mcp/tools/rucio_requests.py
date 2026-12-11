@@ -16,6 +16,7 @@ from rucio_mcp.tools._helpers import (
     get_rucio_client,
     offload,
     paginate_iter,
+    pagination_banner,
 )
 
 # Full state name -> single-letter code, from rucio.db.sqla.constants
@@ -119,7 +120,7 @@ def register(mcp: MCPServer) -> None:
             return error_result(str(exc))
         try:
             it = client.list_requests(src_rse, dst_rse, states)
-            results, footer = paginate_iter(it, limit=limit, offset=offset)
+            results, banner, has_more = paginate_iter(it, limit=limit, offset=offset)
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
 
@@ -141,14 +142,14 @@ def register(mcp: MCPServer) -> None:
                 f"Use `rucio_list_requests_history {src_rse} {dst_rse} DONE` to see completed transfers"
             ]
         )
-        text = format_list(results) + footer + hints
+        text = banner + format_list(results) + hints
         payload = RucioListRequestsResult(
             src_rse=src_rse,
             dst_rse=dst_rse,
             requests=results,
             offset=offset,
             limit=limit,
-            truncated=bool(footer),
+            truncated=has_more,
         )
         return CallToolResult(
             content=[TextContent(type="text", text=text)],
@@ -191,12 +192,18 @@ def register(mcp: MCPServer) -> None:
         except ValueError as exc:
             return error_result(str(exc))
         try:
+            # Ask the server for one extra record so the banner can say
+            # definitively whether more history exists.
             it = client.list_requests_history(
-                src_rse, dst_rse, states, offset=offset, limit=limit
+                src_rse, dst_rse, states, offset=offset, limit=limit + 1
             )
-            results = list(it)
+            fetched = list(it)
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
+
+        has_more = len(fetched) > limit
+        results = fetched[:limit]
+        banner = pagination_banner(len(results), offset, has_more)
 
         if not results:
             return CallToolResult(
@@ -211,27 +218,19 @@ def register(mcp: MCPServer) -> None:
                 ).model_dump(mode="json"),
             )
 
-        # Build a pagination footer if we received a full page (may be more)
-        footer = ""
-        if len(results) == limit:
-            footer = (
-                f"\n\n---\nShowing {limit} results (offset={offset}). "
-                f"Pass offset={offset + limit} to see more."
-            )
-
         hints = build_hints(
             [
                 f"Use `rucio_list_requests {src_rse} {dst_rse} SUBMITTED` to see current transfers"
             ]
         )
-        text = format_list(results) + footer + hints
+        text = banner + format_list(results) + hints
         payload = RucioListRequestsHistoryResult(
             src_rse=src_rse,
             dst_rse=dst_rse,
             requests=results,
             offset=offset,
             limit=limit,
-            truncated=bool(footer),
+            truncated=has_more,
         )
         return CallToolResult(
             content=[TextContent(type="text", text=text)],

@@ -141,13 +141,15 @@ def register(mcp: MCPServer) -> None:
                 ).model_dump(mode="json"),
             )
 
-        page, footer = paginate_iter(iter(results), limit=limit, offset=offset)
+        page, banner, has_more = paginate_iter(
+            iter(results), limit=limit, offset=offset
+        )
         hints = build_hints(
             ["Use `rucio_get_local_account_limits` to see your full quota allocations"]
         )
         text = (
-            format_list(page, include_keys=_USAGE_KEYS, byte_keys=_USAGE_BYTE_KEYS)
-            + footer
+            banner
+            + format_list(page, include_keys=_USAGE_KEYS, byte_keys=_USAGE_BYTE_KEYS)
             + hints
         )
         payload = RucioGetLocalAccountUsageResult(
@@ -157,7 +159,7 @@ def register(mcp: MCPServer) -> None:
             usage=page,
             offset=offset,
             limit=limit,
-            truncated=bool(footer),
+            truncated=has_more,
         )
         return CallToolResult(
             content=[TextContent(type="text", text=text)],
@@ -251,7 +253,7 @@ def register(mcp: MCPServer) -> None:
                 account_type=account_type or None,
                 identity=identity or None,
             )
-            results, footer = paginate_iter(it, limit=limit, offset=offset)
+            results, banner, has_more = paginate_iter(it, limit=limit, offset=offset)
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
 
@@ -271,14 +273,14 @@ def register(mcp: MCPServer) -> None:
         hints = build_hints(
             ["Use `rucio_get_account <account>` to see details for a specific account"]
         )
-        text = format_list(results) + footer + hints
+        text = banner + format_list(results) + hints
         payload = RucioListAccountsResult(
             account_type=account_type,
             identity=identity,
             accounts=results,
             offset=offset,
             limit=limit,
-            truncated=bool(footer),
+            truncated=has_more,
         )
         return CallToolResult(
             content=[TextContent(type="text", text=text)],
@@ -357,7 +359,7 @@ def register(mcp: MCPServer) -> None:
         effective_account = account or client.account
         try:
             it = client.list_replication_rules(filters={"account": effective_account})
-            results, footer = paginate_iter(it, limit=limit, offset=offset)
+            results, banner, has_more = paginate_iter(it, limit=limit, offset=offset)
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
 
@@ -378,13 +380,13 @@ def register(mcp: MCPServer) -> None:
                 "Use `rucio_get_replication_rule <rule_id>` to see full details of a specific rule"
             ]
         )
-        text = format_list(results) + footer + hints
+        text = banner + format_list(results) + hints
         payload = RucioListAccountRulesResult(
             account=effective_account,
             rules=results,
             offset=offset,
             limit=limit,
-            truncated=bool(footer),
+            truncated=has_more,
         )
         return CallToolResult(
             content=[TextContent(type="text", text=text)],
