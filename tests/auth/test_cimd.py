@@ -7,12 +7,20 @@ DCR's POST /register and any server-side per-client storage.
 
 from __future__ import annotations
 
+import asyncio
+import datetime
 import socket
+import ssl
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
 import httpx2
 import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
 from mcp.shared.auth import OAuthClientInformationFull
 
 from rucio_mcp.auth.cimd import (
@@ -396,3 +404,82 @@ class TestPinnedTransport:
         async with httpx2.AsyncClient(transport=transport) as client:
             with pytest.raises(httpx2.ConnectError):
                 await client.get("https://example.com/x")
+
+
+def _self_signed_cert(hostname: str, tmp_path: Path) -> Path:
+    """Write a self-signed cert + key (PEM, one file) valid only for *hostname*."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, hostname)])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(minutes=1))
+        .not_valid_after(now + datetime.timedelta(hours=1))
+        .add_extension(x509.SubjectAlternativeName([x509.DNSName(hostname)]), False)
+        .sign(key, hashes.SHA256())
+    )
+    pem = tmp_path / "cert.pem"
+    pem.write_bytes(
+        cert.public_bytes(serialization.Encoding.PEM)
+        + key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+    return pem
+
+
+class TestPinnedTransportTLS:
+    """Against a real TLS listener: pinning must keep certificate verification
+    bound to the real hostname, not the pinned IP.
+    """
+
+    @staticmethod
+    async def _serve(pem: Path) -> asyncio.Server:
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(pem)
+
+        async def handle(
+            reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+        ) -> None:
+            await reader.readuntil(b"\r\n\r\n")
+            writer.write(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+            )
+            await writer.drain()
+            writer.close()
+
+        return await asyncio.start_server(handle, "127.0.0.1", 0, ssl=ctx)
+
+    @staticmethod
+    def _client(pem: Path, hostname: str) -> httpx2.AsyncClient:
+        trust = ssl.create_default_context(cafile=str(pem))
+        transport = _PinnedTransport(
+            ["127.0.0.1"],
+            hostname,
+            wrapped=httpx2.AsyncHTTPTransport(verify=trust),
+        )
+        return httpx2.AsyncClient(transport=transport, follow_redirects=False)
+
+    async def test_cert_verified_against_hostname_not_ip(self, tmp_path: Path) -> None:
+        pem = _self_signed_cert("pinned.test", tmp_path)
+        server = await self._serve(pem)
+        port = server.sockets[0].getsockname()[1]
+        async with server, self._client(pem, "pinned.test") as client:
+            resp = await client.get(f"https://pinned.test:{port}/")
+        assert resp.status_code == 200
+
+    async def test_hostname_mismatch_rejected(self, tmp_path: Path) -> None:
+        # The server presents a cert for pinned.test; a different expected host
+        # must fail verification even though the pinned IP is reachable.
+        pem = _self_signed_cert("pinned.test", tmp_path)
+        server = await self._serve(pem)
+        port = server.sockets[0].getsockname()[1]
+        async with server, self._client(pem, "other.test") as client:
+            with pytest.raises(httpx2.ConnectError, match="CERTIFICATE_VERIFY_FAILED"):
+                await client.get(f"https://other.test:{port}/")
