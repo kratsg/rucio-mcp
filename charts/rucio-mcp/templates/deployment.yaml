@@ -43,6 +43,11 @@ spec:
             {{- toYaml . | nindent 12 }}
           {{- end }}
           command: ["/bin/sh", "-c"]
+          # HOME keeps pixi's package cache (~/.cache/rattler) on the writable
+          # workspace volume, as the root filesystem is read-only.
+          env:
+            - name: HOME
+              value: /workspace
           args:
             - |
               set -e
@@ -56,6 +61,8 @@ spec:
               mountPath: /pixi-config
             - name: workspace
               mountPath: /workspace
+            - name: tmp
+              mountPath: /tmp
           resources:
             {{- toYaml .Values.initResources | nindent 12 }}
       containers:
@@ -73,6 +80,8 @@ spec:
               eval "$(pixi shell-hook --manifest-path /workspace/pixi.toml --shell bash)"
               exec rucio-mcp serve {{ include "rucio-mcp.serveArgs" . }}
           env:
+            - name: HOME
+              value: /workspace
             {{- if eq .Values.auth.mode "sharedSecret" }}
             {{- $ss := .Values.auth.sharedSecret }}
             - name: RUCIO_ACCOUNT
@@ -132,6 +141,8 @@ spec:
           volumeMounts:
             - name: workspace
               mountPath: /workspace
+            - name: tmp
+              mountPath: /tmp
             {{- if and (eq .Values.auth.mode "sharedSecret") .Values.auth.sharedSecret.x509.existingSecret }}
             - name: x509-creds
               mountPath: {{ .Values.auth.sharedSecret.x509.mountPath }}
@@ -149,6 +160,8 @@ spec:
                 path: pixi.lock
               {{- end }}
         - name: workspace
+          emptyDir: {}
+        - name: tmp
           emptyDir: {}
         {{- if and (eq .Values.auth.mode "sharedSecret") .Values.auth.sharedSecret.x509.existingSecret }}
         - name: x509-creds

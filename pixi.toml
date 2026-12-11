@@ -85,6 +85,7 @@ helm-lint = { cmd = """
 helm lint charts/rucio-mcp --set ingress.host=rucio-mcp.example.com \
 && helm template broker charts/rucio-mcp --set ingress.host=rucio-mcp.example.com --set auth.mode=broker --set 'auth.sites={atlas}' --set auth.broker.brokerUrl=https://broker.example.com > /dev/null
 """, description = "Lint the rucio-mcp Helm chart and smoke-render broker mode" }
+helm-test = { cmd = "bash tests/helm/test-chart.sh", description = "Render the Helm chart and check the securityContext and HOME" }
 helm-template = { cmd = "helm template r charts/rucio-mcp --set ingress.host=rucio-mcp.example.com", description = "Render the chart with default (OIDC) values" }
 
 [feature.dev.dependencies]
