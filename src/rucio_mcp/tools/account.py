@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from rucio_mcp.tools._helpers import (
     build_hints,
     classify_error,
+    error_result,
     format_dict,
     format_list,
     get_rucio_client,
@@ -21,6 +22,32 @@ from rucio_mcp.tools._helpers import (
 
 _USAGE_KEYS = ["rse", "bytes", "bytes_limit", "bytes_remaining", "files"]
 _USAGE_BYTE_KEYS = frozenset({"bytes", "bytes_limit", "bytes_remaining"})
+
+# Curated columns: the full rule dict has ~34 mostly-empty keys.
+_ACCOUNT_RULE_KEYS = [
+    "id",
+    "scope",
+    "name",
+    "rse_expression",
+    "state",
+    "locks_ok_cnt",
+    "locks_replicating_cnt",
+    "locks_stuck_cnt",
+    "error",
+    "created_at",
+    "expires_at",
+]
+
+# Rucio's RuleState enum values; the server's rule filter matches on the letter.
+_RULE_STATE_LETTERS = {
+    "OK": "O",
+    "REPLICATING": "R",
+    "STUCK": "S",
+    "SUSPENDED": "U",
+    "WAITING_APPROVAL": "W",
+    "INJECT": "I",
+}
+_RULE_STATE_NAMES = {letter: name for name, letter in _RULE_STATE_LETTERS.items()}
 
 
 class RucioGetLocalAccountUsageResult(BaseModel):
@@ -68,6 +95,7 @@ class RucioListAccountRulesResult(BaseModel):
     """Structured result of ``rucio_list_account_rules``."""
 
     account: str
+    state: str
     rules: list[dict[str, Any]]
     offset: int
     limit: int
@@ -340,6 +368,7 @@ def register(mcp: MCPServer) -> None:
     @offload
     def rucio_list_account_rules(
         account: str = "",
+        state: str = "",
         limit: int = 50,
         offset: int = 0,
         *,
@@ -348,17 +377,36 @@ def register(mcp: MCPServer) -> None:
         """List all replication rules owned by an account.
 
         Returns rules across all DIDs for the given account. Defaults to the
-        authenticated account if none is specified.
+        authenticated account if none is specified. Use ``state`` to answer
+        questions like "do I have any stuck rules?" in a single call.
 
         Args:
             account: Rucio account name. Defaults to the authenticated account.
+            state: Only return rules in this state: ``OK``, ``REPLICATING``,
+                ``STUCK``, ``SUSPENDED``, ``WAITING_APPROVAL`` or ``INJECT``
+                (case-insensitive; Rucio's single-letter codes are also
+                accepted). If empty, rules in every state are returned.
             limit: Maximum number of rules to return (default 50).
             offset: Number of rules to skip for pagination.
         """
+        filters = {}
+        state_name = ""
+        if state:
+            key = state.upper()
+            state_name = _RULE_STATE_NAMES.get(key, key)
+            if state_name not in _RULE_STATE_LETTERS:
+                valid = ", ".join(_RULE_STATE_LETTERS)
+                return error_result(
+                    f"Invalid rule state {state!r}. Valid states: {valid}."
+                )
+            filters["state"] = _RULE_STATE_LETTERS[state_name]
+
         client = get_rucio_client(ctx)
         effective_account = account or client.account
         try:
-            it = client.list_replication_rules(filters={"account": effective_account})
+            it = client.list_replication_rules(
+                filters={"account": effective_account, **filters}
+            )
             results, banner, has_more = paginate_iter(it, limit=limit, offset=offset)
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
@@ -368,6 +416,7 @@ def register(mcp: MCPServer) -> None:
                 content=[TextContent(type="text", text="No replication rules found.")],
                 structured_content=RucioListAccountRulesResult(
                     account=effective_account,
+                    state=state_name,
                     rules=[],
                     offset=offset,
                     limit=limit,
@@ -380,9 +429,10 @@ def register(mcp: MCPServer) -> None:
                 "Use `rucio_get_replication_rule <rule_id>` to see full details of a specific rule"
             ]
         )
-        text = banner + format_list(results) + hints
+        text = banner + format_list(results, include_keys=_ACCOUNT_RULE_KEYS) + hints
         payload = RucioListAccountRulesResult(
             account=effective_account,
+            state=state_name,
             rules=results,
             offset=offset,
             limit=limit,
