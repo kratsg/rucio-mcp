@@ -82,6 +82,11 @@ spec:
           env:
             - name: HOME
               value: /workspace
+            # rucio's BaseClient builds its token path from getpass.getuser(),
+            # which raises when the non-root uid has no passwd entry in the
+            # image and USER/LOGNAME are unset.
+            - name: USER
+              value: rucio-mcp
             {{- if eq .Values.auth.mode "sharedSecret" }}
             {{- $ss := .Values.auth.sharedSecret }}
             - name: RUCIO_ACCOUNT

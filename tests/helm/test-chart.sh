@@ -46,6 +46,10 @@ expect_count "HOME is /workspace on both containers" 2 "value: /workspace"
 expect_count "/tmp is mounted on both containers" 2 "mountPath: /tmp"
 expect_count "workspace and tmp are emptyDir volumes" 2 "emptyDir: {}"
 
+# rucio's BaseClient calls getpass.getuser(), which fails for a uid with no
+# passwd entry unless USER is set; only the main container builds clients.
+expect_count "USER is set on the main container" 1 "name: USER"
+
 # The container securityContext stays overridable through values.
 expect_count "securityContext can be overridden" 0 "runAsUser: 1000" --set securityContext=null
 
