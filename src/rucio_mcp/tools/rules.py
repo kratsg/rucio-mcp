@@ -649,6 +649,8 @@ def register(
         Args:
             rule_id: The replication rule UUID to update.
             lifetime: New lifetime in seconds from now. 0 means no change.
+                Capped by the server (default maximum 30 days); larger values
+                are rejected.
             locked: Set the locked flag (True = cannot be deleted, False =
                 unlock). Omit to leave unchanged.
             comment: Replace the rule's comment. Omit to leave unchanged.
@@ -657,6 +659,15 @@ def register(
         """
         if err := check_write_allowed(ctx.request_context.lifespan_context):
             return err
+
+        max_lifetime = ctx.request_context.lifespan_context[
+            "rule_settings"
+        ].max_lifetime
+        if max_lifetime and (lifetime < 0 or lifetime > max_lifetime):
+            return error_result(
+                f"Error: lifetime={lifetime} is outside the allowed range of "
+                f"1 to {max_lifetime} seconds (--max-rule-lifetime)."
+            )
 
         options: dict[str, Any] = {}
         if lifetime:

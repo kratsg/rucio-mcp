@@ -614,6 +614,35 @@ class TestRucioDeleteRule:
 
 
 class TestRucioUpdateRule:
+    @pytest.mark.parametrize("lifetime", [2592001, -5])
+    async def test_lifetime_outside_max_rejected(
+        self,
+        registered_tools: dict[str, Callable[..., Awaitable[CallToolResult]]],
+        mock_ctx: MagicMock,
+        mock_rucio_client: MagicMock,
+        tool_text: Callable[[CallToolResult], str],
+        lifetime: int,
+    ) -> None:
+        fn = registered_tools["rucio_update_rule"]
+        result = await fn("abc123", lifetime=lifetime, ctx=mock_ctx)
+        assert result.is_error is True
+        assert "--max-rule-lifetime" in tool_text(result)
+        mock_rucio_client.update_replication_rule.assert_not_called()
+
+    async def test_lifetime_above_max_allowed_when_max_disabled(
+        self,
+        registered_tools: dict[str, Callable[..., Awaitable[CallToolResult]]],
+        mock_ctx: MagicMock,
+        mock_rucio_client: MagicMock,
+    ) -> None:
+        mock_ctx.request_context.lifespan_context["rule_settings"] = RuleSettings(
+            max_lifetime=0
+        )
+        fn = registered_tools["rucio_update_rule"]
+        result = await fn("abc123", lifetime=99999999, ctx=mock_ctx)
+        assert result.is_error is not True
+        mock_rucio_client.update_replication_rule.assert_called_once()
+
     async def test_updates_lifetime(
         self,
         registered_tools: dict[str, Callable[..., Awaitable[CallToolResult]]],
