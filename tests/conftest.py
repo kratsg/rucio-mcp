@@ -14,6 +14,7 @@ from mcp.types import TextContent
 
 from rucio_mcp.auth.factory import EnvBasedClientFactory
 from rucio_mcp.observability import configure_logging
+from rucio_mcp.tools._helpers import RuleSettings
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
@@ -106,6 +107,7 @@ def mock_ctx(mock_rucio_client: MagicMock) -> MagicMock:
     ctx.request_context.lifespan_context = {
         "client_factory": EnvBasedClientFactory(client=mock_rucio_client),
         "read_only": False,
+        "rule_settings": RuleSettings(),
     }
     return ctx
 
@@ -117,6 +119,7 @@ def mock_ctx_readonly(mock_rucio_client: MagicMock) -> MagicMock:
     ctx.request_context.lifespan_context = {
         "client_factory": EnvBasedClientFactory(client=mock_rucio_client),
         "read_only": True,
+        "rule_settings": RuleSettings(),
     }
     return ctx
 

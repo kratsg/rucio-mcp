@@ -76,6 +76,7 @@ from rucio_mcp.tools import (
     scopes,
     subscriptions,
 )
+from rucio_mcp.tools._helpers import DEFAULT_RULE_SETTINGS, RuleSettings
 
 _STDIO_PREAMBLE = (
     "MCP server for Rucio data management. "
@@ -286,7 +287,9 @@ def ping_server(site: str = "escape", rucio_cfg: Path | None = None) -> None:
 
 
 def _make_stdio_mcp(
-    read_only: bool = False, site_name: str = "escape"
+    read_only: bool = False,
+    site_name: str = "escape",
+    rule_settings: RuleSettings = DEFAULT_RULE_SETTINGS,
 ) -> _InstrumentedFastMCP:
     """Build and return a configured FastMCP instance for stdio transport."""
 
@@ -303,7 +306,11 @@ def _make_stdio_mcp(
         """
         factory = EnvBasedClientFactory(client=Client())
         try:
-            yield {"client_factory": factory, "read_only": read_only}
+            yield {
+                "client_factory": factory,
+                "read_only": read_only,
+                "rule_settings": rule_settings,
+            }
         finally:
             factory.close()
 
@@ -327,7 +334,7 @@ def _make_stdio_mcp(
         subscriptions,
     ]:
         _module.register(mcp)
-    rules.register(mcp, read_only=read_only)
+    rules.register(mcp, read_only=read_only, settings=rule_settings)
     ping.register(mcp, transport="stdio")
 
     register_resources(mcp, site_name, preset.nomenclature_resource)
@@ -340,6 +347,7 @@ def _make_site_mcp(
     cfg: RucioCfg,
     resource_url: str,
     read_only: bool,
+    rule_settings: RuleSettings = DEFAULT_RULE_SETTINGS,
     poll_timeout: float = 180.0,
 ) -> tuple[MCPServer, RucioBridgeProvider, SessionCache]:
     """Build a single-site FastMCP for HTTP transport.
@@ -371,7 +379,11 @@ def _make_site_mcp(
     ) -> AsyncGenerator[dict[str, Any], None]:
         factory = BearerTokenClientFactory(cache=cache, cfg=cfg)
         try:
-            yield {"client_factory": factory, "read_only": read_only}
+            yield {
+                "client_factory": factory,
+                "read_only": read_only,
+                "rule_settings": rule_settings,
+            }
         finally:
             factory.close()
 
@@ -409,7 +421,7 @@ def _make_site_mcp(
         subscriptions,
     ]:
         _module.register(mcp)
-    rules.register(mcp, read_only=read_only)
+    rules.register(mcp, read_only=read_only, settings=rule_settings)
     ping.register(mcp, transport="http")
     register_resources(mcp, site_name, preset.nomenclature_resource)
     return mcp, provider, cache
@@ -419,6 +431,7 @@ def _make_shared_secret_mcp(
     *,
     site_name: str,
     read_only: bool,
+    rule_settings: RuleSettings = DEFAULT_RULE_SETTINGS,
     resource_url: str,
     secret: str,
 ) -> _InstrumentedFastMCP:
@@ -434,7 +447,11 @@ def _make_shared_secret_mcp(
     async def _lifespan(_server: MCPServer) -> AsyncGenerator[dict[str, Any], None]:
         factory = EnvBasedClientFactory(client=Client())
         try:
-            yield {"client_factory": factory, "read_only": read_only}
+            yield {
+                "client_factory": factory,
+                "read_only": read_only,
+                "rule_settings": rule_settings,
+            }
         finally:
             factory.close()
 
@@ -471,7 +488,7 @@ def _make_shared_secret_mcp(
         subscriptions,
     ]:
         _module.register(mcp)
-    rules.register(mcp, read_only=read_only)
+    rules.register(mcp, read_only=read_only, settings=rule_settings)
     ping.register(mcp, transport="stdio")
     register_resources(mcp, site_name, preset.nomenclature_resource)
     return mcp
@@ -482,6 +499,7 @@ def _make_broker_mcp(
     site_name: str,
     cfg: RucioCfg,
     read_only: bool,
+    rule_settings: RuleSettings = DEFAULT_RULE_SETTINGS,
     resource_url: str,
     broker_url: str,
     jwks_url: str,
@@ -503,7 +521,11 @@ def _make_broker_mcp(
     async def _lifespan(_server: MCPServer) -> AsyncGenerator[dict[str, Any], None]:
         factory = BrokerProxyClientFactory(proxy_client, cfg=cfg)
         try:
-            yield {"client_factory": factory, "read_only": read_only}
+            yield {
+                "client_factory": factory,
+                "read_only": read_only,
+                "rule_settings": rule_settings,
+            }
         finally:
             factory.close()
 
@@ -539,7 +561,7 @@ def _make_broker_mcp(
         subscriptions,
     ]:
         _module.register(mcp)
-    rules.register(mcp, read_only=read_only)
+    rules.register(mcp, read_only=read_only, settings=rule_settings)
     ping.register(mcp, transport="stdio")
     register_resources(mcp, site_name, preset.nomenclature_resource)
     return mcp
@@ -551,6 +573,7 @@ def _make_broker_app(
     cfg: RucioCfg,
     resource_url: str,
     read_only: bool,
+    rule_settings: RuleSettings = DEFAULT_RULE_SETTINGS,
     broker_url: str,
     jwks_url: str,
     issuer: str,
@@ -567,6 +590,7 @@ def _make_broker_app(
         site_name=site_name,
         cfg=cfg,
         read_only=read_only,
+        rule_settings=rule_settings,
         resource_url=resource_url.rstrip("/") + f"/site/{site_name}",
         broker_url=broker_url,
         jwks_url=jwks_url,
@@ -587,6 +611,7 @@ def _make_shared_secret_app(
     site_name: str,
     resource_url: str,
     read_only: bool,
+    rule_settings: RuleSettings = DEFAULT_RULE_SETTINGS,
     secret: str,
     host: str,
 ) -> Starlette:
@@ -599,6 +624,7 @@ def _make_shared_secret_app(
     mcp = _make_shared_secret_mcp(
         site_name=site_name,
         read_only=read_only,
+        rule_settings=rule_settings,
         resource_url=resource_url.rstrip("/") + f"/site/{site_name}",
         secret=secret,
     )
@@ -863,6 +889,7 @@ def _make_http_app(
     sites: list[str],
     resource_url: str,
     read_only: bool,
+    rule_settings: RuleSettings = DEFAULT_RULE_SETTINGS,
     host: str,
     rucio_cfg_overrides: dict[str, Path] | None = None,
     poll_timeout: float = 180.0,
@@ -903,6 +930,7 @@ def _make_http_app(
             cfg=cfg,
             resource_url=site_url,
             read_only=read_only,
+            rule_settings=rule_settings,
             poll_timeout=poll_timeout,
         )
         site_mcps.append((site_name, mcp))
@@ -1050,6 +1078,7 @@ def serve(
     poll_timeout: float = 180.0,
     forwarded_allow_ips: str = "127.0.0.1",
     log_level: str = "info",
+    rule_settings: RuleSettings = DEFAULT_RULE_SETTINGS,
 ) -> None:
     """Start the MCP server over the selected transport."""
     if sites is None:
@@ -1085,7 +1114,9 @@ def serve(
             sys.exit(1)
         cfg_path = _resolve_cfg_path(sites[0], rucio_cfg)
         _preflight_check(cfg_path, auth_type_override=auth_type)
-        _make_stdio_mcp(read_only=read_only, site_name=sites[0]).run(transport="stdio")
+        _make_stdio_mcp(
+            read_only=read_only, site_name=sites[0], rule_settings=rule_settings
+        ).run(transport="stdio")
         return
 
     # HTTP transport, broker mode: verify AF-broker-issued JWTs and redeem a
@@ -1129,6 +1160,7 @@ def serve(
             cfg=RucioCfg.from_path(cfg_path),
             resource_url=resource_url or f"http://{host}:{port}",
             read_only=read_only,
+            rule_settings=rule_settings,
             broker_url=broker_url,
             jwks_url=broker_jwks_url
             or f"{broker_url.rstrip('/')}/.well-known/jwks.json",
@@ -1165,6 +1197,7 @@ def serve(
             site_name=sites[0],
             resource_url=resource_url or f"http://{host}:{port}",
             read_only=read_only,
+            rule_settings=rule_settings,
             secret=shared_secret,
             host=host,
         )
@@ -1204,6 +1237,7 @@ def serve(
         sites=sites,
         resource_url=resource_url,
         read_only=read_only,
+        rule_settings=rule_settings,
         host=host,
         rucio_cfg_overrides=cfg_overrides or None,
         poll_timeout=poll_timeout,

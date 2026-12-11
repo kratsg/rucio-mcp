@@ -26,6 +26,7 @@ from rucio_mcp.server import (
     ping_server,
     serve,
 )
+from rucio_mcp.tools._helpers import DEFAULT_RULE_SETTINGS, RuleSettings
 
 
 @pytest.fixture
@@ -563,7 +564,8 @@ class TestStdioAppOverTheWire:
         )
         assert resp.status_code == 200
         tools = {tool["name"]: tool for tool in resp.json()["result"]["tools"]}
-        assert len(tools) == 44
+        # 44 minus the two admin rule tools, which are off by default
+        assert len(tools) == 42
         for tool in tools.values():
             assert tool["annotations"]["readOnlyHint"] is not None
             assert tool["outputSchema"] is not None
@@ -605,7 +607,7 @@ class TestEveryToolDeclaresAnnotationsAndOutputSchema:
     """
 
     def test_every_tool_declares_annotations_and_output_schema(self) -> None:
-        mcp = _make_stdio_mcp()
+        mcp = _make_stdio_mcp(rule_settings=RuleSettings(enable_admin_tools=True))
         for tool in mcp._tool_manager.list_tools():
             assert tool.annotations is not None, tool.name
             assert tool.annotations.read_only_hint is not None, tool.name
@@ -615,7 +617,7 @@ class TestEveryToolDeclaresAnnotationsAndOutputSchema:
         """44 tools in stdio mode; rucio_token_info (HTTP-transport-only,
         see TestRucioTokenInfo in test_tools_ping.py) brings the fleet-wide
         total documented in the interop plan to 45."""
-        mcp = _make_stdio_mcp()
+        mcp = _make_stdio_mcp(rule_settings=RuleSettings(enable_admin_tools=True))
         names = {tool.name for tool in mcp._tool_manager.list_tools()}
         assert len(names) == 44
 
@@ -623,7 +625,7 @@ class TestEveryToolDeclaresAnnotationsAndOutputSchema:
         """Cross-check against check_write_allowed's 7 call sites (tools/rules.py):
         the mutating/destructive tool list must never drift from the
         annotations declared here."""
-        mcp = _make_stdio_mcp()
+        mcp = _make_stdio_mcp(rule_settings=RuleSettings(enable_admin_tools=True))
         tools = {tool.name: tool for tool in mcp._tool_manager.list_tools()}
         mutating = {
             "rucio_add_rule",
@@ -644,15 +646,14 @@ class TestEveryToolDeclaresAnnotationsAndOutputSchema:
         assert delete_annotations.destructive_hint is True
 
 
+_ADMIN_TOOLS = {"rucio_approve_rule", "rucio_deny_rule"}
 _WRITE_TOOLS = {
     "rucio_add_rule",
     "rucio_delete_rule",
     "rucio_update_rule",
     "rucio_reduce_rule",
     "rucio_move_rule",
-    "rucio_approve_rule",
-    "rucio_deny_rule",
-}
+} | _ADMIN_TOOLS
 
 
 class TestReadOnlyWithholdsWriteTools:
@@ -669,7 +670,9 @@ class TestReadOnlyWithholdsWriteTools:
         if request.param == "broker":
             pytest.importorskip("af_credentials.verifier")
 
-        def _make(read_only: bool) -> MCPServer:
+        def _make(
+            read_only: bool, rule_settings: RuleSettings = DEFAULT_RULE_SETTINGS
+        ) -> MCPServer:
             if request.param == "broker":
                 return _make_broker_mcp(
                     site_name="escape",
@@ -680,15 +683,17 @@ class TestReadOnlyWithholdsWriteTools:
                     jwks_url="http://broker.invalid/.well-known/jwks.json",
                     issuer="http://broker.invalid",
                     audience="rucio",
+                    rule_settings=rule_settings,
                 )
             if request.param == "stdio":
-                return _make_stdio_mcp(read_only=read_only)
+                return _make_stdio_mcp(read_only=read_only, rule_settings=rule_settings)
             if request.param == "site":
                 mcp, _, _ = _make_site_mcp(
                     site_name="escape",
                     cfg=RucioCfg.from_path(oidc_rucio_cfg_server),
                     resource_url="http://localhost:8000/site/escape",
                     read_only=read_only,
+                    rule_settings=rule_settings,
                 )
                 return mcp
             return _make_shared_secret_mcp(
@@ -696,6 +701,7 @@ class TestReadOnlyWithholdsWriteTools:
                 read_only=read_only,
                 resource_url="http://localhost:8000/site/escape",
                 secret="s3cr3t",
+                rule_settings=rule_settings,
             )
 
         return _make
@@ -710,9 +716,17 @@ class TestReadOnlyWithholdsWriteTools:
         assert _WRITE_TOOLS.isdisjoint(tool.name for tool in tools)
 
     def test_writable_lists_write_tools(self, make_mcp) -> None:
-        mcp = make_mcp(read_only=False)
+        mcp = make_mcp(
+            read_only=False, rule_settings=RuleSettings(enable_admin_tools=True)
+        )
         names = {tool.name for tool in mcp._tool_manager.list_tools()}
         assert names >= _WRITE_TOOLS
+
+    def test_admin_tools_withheld_by_default(self, make_mcp) -> None:
+        mcp = make_mcp(read_only=False)
+        names = {tool.name for tool in mcp._tool_manager.list_tools()}
+        assert names >= _WRITE_TOOLS - _ADMIN_TOOLS
+        assert _ADMIN_TOOLS.isdisjoint(names)
 
 
 class TestResolveCfgPath:

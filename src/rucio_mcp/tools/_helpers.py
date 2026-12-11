@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+from dataclasses import dataclass
 from typing import Any
 
 from mcp.types import CallToolResult, TextContent
@@ -10,6 +11,36 @@ from rucio.common.exception import RucioException
 from rucio.common.utils import extract_scope
 
 from rucio_mcp.metrics import TOOL_ERRORS, current_tool_labels
+
+DEFAULT_MAX_RULE_COPIES = 2
+DEFAULT_MAX_RULE_LIFETIME = 30 * 24 * 3600  # 30 days, in seconds
+
+
+@dataclass(frozen=True)
+class RuleSettings:
+    """Operator-set bounds on the replication rule tools.
+
+    Defaults are conservative: an agent cannot create permanent or heavily
+    replicated rules, purge replicas, or use admin tools unless the operator
+    opts in.
+
+    Attributes:
+        max_copies: Largest ``copies`` ``rucio_add_rule`` accepts; 0 disables
+            the cap.
+        max_lifetime: Largest rule lifetime in seconds ``rucio_add_rule``
+            accepts. 0 disables the cap, which also permits ``lifetime=0``
+            (no expiry).
+        allow_purge_replicas: Whether ``rucio_delete_rule`` may purge replicas.
+        enable_admin_tools: Whether the rule approve/deny tools are listed.
+    """
+
+    max_copies: int = DEFAULT_MAX_RULE_COPIES
+    max_lifetime: int = DEFAULT_MAX_RULE_LIFETIME
+    allow_purge_replicas: bool = False
+    enable_admin_tools: bool = False
+
+
+DEFAULT_RULE_SETTINGS = RuleSettings()
 
 
 def parse_did(did: str) -> tuple[str, str]:
