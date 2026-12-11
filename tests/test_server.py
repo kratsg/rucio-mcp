@@ -812,6 +812,10 @@ class TestBuildInstructions:
         instructions = _build_instructions(PRESETS["atlas"])
         assert "DAOD_PHYSLITE" not in instructions
 
+    def test_cms_instructions_reference_nomenclature_resource(self) -> None:
+        instructions = _build_instructions(PRESETS["cms"])
+        assert "rucio://nomenclature" in instructions
+
     def test_escape_instructions_omit_nomenclature_resource(self) -> None:
         instructions = _build_instructions(PRESETS["escape"])
         assert "rucio://nomenclature" not in instructions
