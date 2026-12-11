@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import textwrap
 from pathlib import Path
@@ -812,8 +813,9 @@ class TestBuildInstructions:
         instructions = _build_instructions(PRESETS["atlas"])
         assert "DAOD_PHYSLITE" not in instructions
 
-    def test_escape_instructions_omit_nomenclature_resource(self) -> None:
-        instructions = _build_instructions(PRESETS["escape"])
+    def test_instructions_omit_nomenclature_resource_when_preset_has_none(self) -> None:
+        preset = dataclasses.replace(PRESETS["escape"], nomenclature_resource=None)
+        instructions = _build_instructions(preset)
         assert "rucio://nomenclature" not in instructions
 
     def test_instructions_include_generic_preamble(self) -> None:
