@@ -7,16 +7,24 @@ DCR's POST /register and any server-side per-client storage.
 
 from __future__ import annotations
 
+import asyncio
+import datetime as dt
 import socket
-from typing import Any
+import ssl
+from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
 
 import httpx2
 import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
 from mcp.shared.auth import OAuthClientInformationFull
 
 from rucio_mcp.auth.cimd import (
     CimdError,
+    _PinnedTransport,
     assert_safe_url,
     build_client_from_document,
     client_with_requested_redirect,
@@ -25,6 +33,9 @@ from rucio_mcp.auth.cimd import (
     redirect_uri_matches,
     resolve_cimd_client,
 )
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 _CLIENT_URL = "https://93.184.216.34/.well-known/oauth-client"
 _LOOPBACK_CB = "http://localhost:51763/callback"
@@ -100,7 +111,8 @@ class TestRedirectUriMatches:
 
 class TestAssertSafeUrl:
     async def test_public_ip_literal_ok(self) -> None:
-        await assert_safe_url(_CLIENT_URL)  # no raise
+        # An IP literal is returned verbatim as the sole vetted address.
+        assert await assert_safe_url(_CLIENT_URL) == ["93.184.216.34"]
 
     async def test_http_rejected(self) -> None:
         with pytest.raises(CimdError, match="https"):
@@ -133,9 +145,14 @@ class TestAssertSafeUrl:
 
     async def test_hostname_resolving_to_public_ok(self) -> None:
         def resolver(*_args: object, **_kwargs: object) -> list[Any]:
-            return [(socket.AF_INET, None, None, "", ("93.184.216.34", 443))]
+            return [
+                (socket.AF_INET, None, None, "", ("93.184.216.34", 443)),
+                (socket.AF_INET, None, None, "", ("93.184.216.35", 443)),
+            ]
 
-        await assert_safe_url("https://example.com/client", resolver=resolver)
+        # All vetted addresses are returned (deduplicated), for the fetch to pin to.
+        vetted = await assert_safe_url("https://example.com/client", resolver=resolver)
+        assert vetted == ["93.184.216.34", "93.184.216.35"]
 
     async def test_default_resolver_uses_event_loop(self) -> None:
         # With no injected resolver, resolution is offloaded to the running loop
@@ -289,3 +306,182 @@ class TestResolveCimdClient:
         ) as client:
             with pytest.raises(CimdError):
                 await resolve_cimd_client("https://10.0.0.1/client", client=client)
+
+
+class TestPinnedTransport:
+    """The pinning transport is what closes the DNS-rebinding TOCTOU: it connects
+    to a pre-vetted IP while keeping the real hostname for TLS and the Host header.
+    """
+
+    @staticmethod
+    def _capturing() -> tuple[list[httpx2.Request], httpx2.MockTransport]:
+        seen: list[httpx2.Request] = []
+
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            seen.append(request)
+            return httpx2.Response(200, json={"ok": True})
+
+        return seen, httpx2.MockTransport(handler)
+
+    async def test_connects_to_vetted_ip_not_hostname(self) -> None:
+        # The vetted IP is the connection target; the hostname is never re-resolved.
+        seen, mock = self._capturing()
+        transport = _PinnedTransport(["93.184.216.34"], "example.com", wrapped=mock)
+        async with httpx2.AsyncClient(transport=transport) as client:
+            await client.get("https://example.com:8443/path?q=1")
+        req = seen[0]
+        assert req.url.host == "93.184.216.34"
+        # port and path survive the host rewrite
+        assert req.url.port == 8443
+        assert req.url.path == "/path"
+
+    async def test_preserves_sni_and_host_header(self) -> None:
+        # TLS verification must still target the real hostname, and the origin
+        # server must see its own Host — so pinning stays transparent end to end.
+        seen, mock = self._capturing()
+        transport = _PinnedTransport(["93.184.216.34"], "example.com", wrapped=mock)
+        async with httpx2.AsyncClient(transport=transport) as client:
+            await client.get("https://example.com:8443/path")
+        req = seen[0]
+        assert req.extensions["sni_hostname"] == "example.com"
+        assert req.headers["Host"] == "example.com:8443"
+
+    async def test_rebinding_blocked(self) -> None:
+        # Simulate rebinding: assert_safe_url vets a public IP, then the fetch is
+        # pinned to it. Even if DNS would now answer with a private IP, the
+        # connection targets only the vetted public address.
+        def resolver(*_args: object, **_kwargs: object) -> list[Any]:
+            return [(socket.AF_INET, None, None, "", ("93.184.216.34", 443))]
+
+        vetted = await assert_safe_url(
+            "https://rebind.example.com/client", resolver=resolver
+        )
+        seen, mock = self._capturing()
+        transport = _PinnedTransport(vetted, "rebind.example.com", wrapped=mock)
+        async with httpx2.AsyncClient(transport=transport) as client:
+            await client.get("https://rebind.example.com/client")
+        assert seen[0].url.host == "93.184.216.34"
+
+    async def test_ipv6_vetted_ip(self) -> None:
+        seen, mock = self._capturing()
+        transport = _PinnedTransport(
+            ["2606:2800:220:1:248:1893:25c8:1946"], "example.com", wrapped=mock
+        )
+        async with httpx2.AsyncClient(transport=transport) as client:
+            await client.get("https://example.com/x")
+        assert seen[0].url.host == "2606:2800:220:1:248:1893:25c8:1946"
+        assert seen[0].extensions["sni_hostname"] == "example.com"
+
+    async def test_failover_to_next_vetted_ip(self) -> None:
+        # A dead first address must not abort the fetch; the next vetted IP is tried.
+        seen: list[str] = []
+
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            seen.append(request.url.host)
+            if request.url.host == "93.184.216.34":
+                msg = "refused"
+                raise httpx2.ConnectError(msg, request=request)
+            return httpx2.Response(200, json={"ok": True})
+
+        transport = _PinnedTransport(
+            ["93.184.216.34", "93.184.216.35"],
+            "example.com",
+            wrapped=httpx2.MockTransport(handler),
+        )
+        async with httpx2.AsyncClient(transport=transport) as client:
+            resp = await client.get("https://example.com/x")
+        assert resp.status_code == 200
+        assert seen == ["93.184.216.34", "93.184.216.35"]
+
+    async def test_all_ips_down_raises_last_error(self) -> None:
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            msg = "refused"
+            raise httpx2.ConnectError(msg, request=request)
+
+        transport = _PinnedTransport(
+            ["93.184.216.34", "93.184.216.35"],
+            "example.com",
+            wrapped=httpx2.MockTransport(handler),
+        )
+        async with httpx2.AsyncClient(transport=transport) as client:
+            with pytest.raises(httpx2.ConnectError):
+                await client.get("https://example.com/x")
+
+
+def _self_signed_cert(hostname: str, tmp_path: Path) -> Path:
+    """Write a self-signed cert + key (PEM, one file) valid only for *hostname*."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, hostname)])
+    now = dt.datetime.now(dt.UTC)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - dt.timedelta(minutes=1))
+        .not_valid_after(now + dt.timedelta(hours=1))
+        .add_extension(x509.SubjectAlternativeName([x509.DNSName(hostname)]), False)
+        .sign(key, hashes.SHA256())
+    )
+    pem = tmp_path / "cert.pem"
+    pem.write_bytes(
+        cert.public_bytes(serialization.Encoding.PEM)
+        + key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+    return pem
+
+
+class TestPinnedTransportTLS:
+    """Against a real TLS listener: pinning must keep certificate verification
+    bound to the real hostname, not the pinned IP.
+    """
+
+    @staticmethod
+    async def _serve(pem: Path) -> asyncio.Server:
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(pem)
+
+        async def handle(
+            reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+        ) -> None:
+            await reader.readuntil(b"\r\n\r\n")
+            writer.write(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+            )
+            await writer.drain()
+            writer.close()
+
+        return await asyncio.start_server(handle, "127.0.0.1", 0, ssl=ctx)
+
+    @staticmethod
+    def _client(pem: Path, hostname: str) -> httpx2.AsyncClient:
+        trust = ssl.create_default_context(cafile=str(pem))
+        transport = _PinnedTransport(
+            ["127.0.0.1"],
+            hostname,
+            wrapped=httpx2.AsyncHTTPTransport(verify=trust),
+        )
+        return httpx2.AsyncClient(transport=transport, follow_redirects=False)
+
+    async def test_cert_verified_against_hostname_not_ip(self, tmp_path: Path) -> None:
+        pem = _self_signed_cert("pinned.test", tmp_path)
+        server = await self._serve(pem)
+        port = server.sockets[0].getsockname()[1]
+        async with server, self._client(pem, "pinned.test") as client:
+            resp = await client.get(f"https://pinned.test:{port}/")
+        assert resp.status_code == 200
+
+    async def test_hostname_mismatch_rejected(self, tmp_path: Path) -> None:
+        # The server presents a cert for pinned.test; a different expected host
+        # must fail verification even though the pinned IP is reachable.
+        pem = _self_signed_cert("pinned.test", tmp_path)
+        server = await self._serve(pem)
+        port = server.sockets[0].getsockname()[1]
+        async with server, self._client(pem, "other.test") as client:
+            with pytest.raises(httpx2.ConnectError, match="CERTIFICATE_VERIFY_FAILED"):
+                await client.get(f"https://other.test:{port}/")
