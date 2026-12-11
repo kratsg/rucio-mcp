@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import os
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import mkstemp
@@ -85,6 +88,18 @@ class _FakeProxyClient:
             nickname=None,
             voms_attributes=_VOMS_ATTRIBUTES,
         )
+
+
+class _SlowProxyClient(_FakeProxyClient):
+    """Fake whose redeem takes ``delay`` seconds, to expose serialization."""
+
+    def __init__(self, delay: float) -> None:
+        super().__init__()
+        self._delay = delay
+
+    async def proxy_file(self, bearer: str) -> ProxyHandle:
+        await asyncio.sleep(self._delay)
+        return await super().proxy_file(bearer)
 
 
 class _UnavailableProxyClient:
@@ -173,6 +188,23 @@ class TestBrokerProxyClientFactory:
         # The never-persist rule: the proxy file is gone after get_client.
         assert not proxy_client.created_paths[0].exists()
         assert proxy_client.seen_bearers == ["tok"]
+        factory.close()
+
+    def test_concurrent_get_client_calls_overlap(self) -> None:
+        calls, delay = 6, 0.2
+        factory = BrokerProxyClientFactory(_SlowProxyClient(delay), cfg=_make_cfg())
+        ctx = _make_ctx({"authorization": "Bearer tok"})
+
+        with (
+            patch("rucio_mcp.auth.broker.ProxyAuthClient"),
+            ThreadPoolExecutor(max_workers=calls) as pool,
+        ):
+            started = time.perf_counter()
+            list(pool.map(factory.get_client, [ctx] * calls))
+            elapsed = time.perf_counter() - started
+
+        # One shared redeem worker would take calls * delay = 1.2 s.
+        assert elapsed < calls * delay / 2
         factory.close()
 
     def test_account_stays_none_regardless_of_jwt_claims(self) -> None:

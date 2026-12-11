@@ -13,7 +13,6 @@ Requires the ``broker`` extra: ``pip install rucio-mcp[broker]``.
 from __future__ import annotations
 
 import asyncio
-from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
 from mcp.server.mcpserver.exceptions import ToolError
@@ -144,20 +143,18 @@ class BrokerProxyClientFactory(RucioClientFactory):
             raise ImportError(MISSING_AF_CREDENTIALS_MSG)
         self._proxy_client = proxy_client
         self._cfg = cfg
-        # The redeem coroutine runs on this worker's private event loop while
-        # the caller blocks on .result() (tool calls in this codebase block on
-        # rucio I/O anyway), so a single worker is never contended.
-        self._executor = ThreadPoolExecutor(
-            max_workers=1, thread_name_prefix="broker-redeem"
-        )
 
     def get_client(self, ctx: Any) -> Any:
-        """Return a per-call rucio client authenticated by the caller's proxy."""
+        """Return a per-call rucio client authenticated by the caller's proxy.
+
+        Blocking: tool calls invoke this from a worker thread (see
+        ``rucio_mcp.tools._helpers.offload``), which has no running event
+        loop, so the redeem coroutine gets a private loop via ``asyncio.run``
+        and concurrent calls do not serialize.
+        """
         bearer = extract_bearer(ctx)
         try:
-            handle = self._executor.submit(
-                asyncio.run, self._proxy_client.proxy_file(bearer)
-            ).result()
+            handle = asyncio.run(self._proxy_client.proxy_file(bearer))
         except ProxyNotAvailableError as exc:
             raise ToolError(_PROXY_NOT_AVAILABLE_MSG.format(detail=exc.detail)) from exc
         except ProxyRedeemError as exc:
@@ -181,5 +178,4 @@ class BrokerProxyClientFactory(RucioClientFactory):
             )
 
     def close(self) -> None:
-        """Shut down the redeem executor; proxy files are already deleted per call."""
-        self._executor.shutdown(wait=False)
+        """Nothing to release; proxy files are already deleted per call."""
