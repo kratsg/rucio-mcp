@@ -9,6 +9,7 @@ import pytest
 
 from rucio_mcp.cli import main
 from rucio_mcp.presets import PRESETS
+from rucio_mcp.tools._helpers import RuleSettings
 
 
 class TestCLIServe:
@@ -51,6 +52,64 @@ class TestCLIServe:
             main()
 
         assert captured["read_only"] is False
+
+    def _serve_kwargs(self, argv: list[str], env: dict[str, str] | None = None):
+        captured: dict[str, object] = {}
+
+        def fake_serve(**kwargs: object) -> None:
+            captured.update(kwargs)
+
+        with (
+            patch.dict("os.environ", env or {}),
+            patch("sys.argv", ["rucio-mcp", "serve", *argv]),
+            patch("rucio_mcp.cli.serve", fake_serve),
+        ):
+            main()
+        return captured
+
+    def test_rule_settings_defaults_are_conservative(self) -> None:
+        settings = self._serve_kwargs([])["rule_settings"]
+        assert settings == RuleSettings(
+            max_copies=2,
+            max_lifetime=2592000,
+            allow_purge_replicas=False,
+            enable_admin_tools=False,
+        )
+
+    def test_rule_settings_flags(self) -> None:
+        settings = self._serve_kwargs(
+            [
+                "--max-rule-copies",
+                "4",
+                "--max-rule-lifetime",
+                "0",
+                "--allow-purge-replicas",
+                "--enable-admin-tools",
+            ]
+        )["rule_settings"]
+        assert settings == RuleSettings(
+            max_copies=4,
+            max_lifetime=0,
+            allow_purge_replicas=True,
+            enable_admin_tools=True,
+        )
+
+    def test_rule_settings_from_env(self) -> None:
+        settings = self._serve_kwargs(
+            [],
+            env={
+                "RUCIO_MCP_MAX_RULE_COPIES": "3",
+                "RUCIO_MCP_MAX_RULE_LIFETIME": "86400",
+                "RUCIO_MCP_ALLOW_PURGE_REPLICAS": "true",
+                "RUCIO_MCP_ENABLE_ADMIN_TOOLS": "1",
+            },
+        )["rule_settings"]
+        assert settings == RuleSettings(
+            max_copies=3,
+            max_lifetime=86400,
+            allow_purge_replicas=True,
+            enable_admin_tools=True,
+        )
 
     def test_transport_defaults_to_stdio(self) -> None:
         captured: dict[str, object] = {}
