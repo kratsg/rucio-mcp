@@ -156,7 +156,7 @@ steps in `docs/contributing.md` § "Contributing a new site".
 
 ```
 src/rucio_mcp/
-├── cli.py          # argparse: `rucio-mcp serve [--transport {stdio,http}] [--site SITE] [--shared-secret SECRET] [--metrics-port PORT] ...`
+├── cli.py          # argparse: `rucio-mcp serve [--transport {stdio,http}] [--site SITE] [--shared-secret SECRET] [--metrics-port PORT] [--max-concurrency N] ...`
 ├── server.py       # MCPServer setup; _InstrumentedFastMCP; _make_stdio_mcp / _make_site_mcp / _make_http_app;
 │                   # _make_shared_secret_mcp / _make_shared_secret_app (shared-secret HTTP); serve()
 ├── metrics.py      # Prometheus metrics: HTTP counters (PrometheusMiddleware), tool-call counter +
@@ -244,6 +244,13 @@ tests/
 
 ## Tool registration pattern
 
+Tools are plain (blocking) `def` functions wrapped by `@offload` from
+`_helpers.py`, which runs the whole body — client construction, rucio calls and
+pagination — in a worker thread bounded by a shared `anyio.CapacityLimiter`
+(`--max-concurrency`, default 16). This keeps the event loop free so concurrent
+tool calls overlap instead of queuing. A tool that does genuine async I/O (e.g.
+`rucio_voms_proxy_info`) stays `async def` without `@offload`.
+
 Each tool module exports a `register(mcp: MCPServer) -> None` function.
 `server.py` imports the modules and calls `module.register(mcp)` for each. Tools
 are defined as closures inside `register()` using the `@mcp.tool()` decorator.
@@ -271,7 +278,12 @@ from mcp.server.mcpserver import (
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import BaseModel
 
-from rucio_mcp.tools._helpers import build_hints, classify_error, get_rucio_client
+from rucio_mcp.tools._helpers import (
+    build_hints,
+    classify_error,
+    get_rucio_client,
+    offload,
+)
 
 
 class RucioMyToolResult(BaseModel):
@@ -289,7 +301,8 @@ def register(mcp: MCPServer) -> None:
             open_world_hint=True,
         )
     )
-    async def rucio_my_tool(
+    @offload
+    def rucio_my_tool(
         param: str, limit: int = 50, offset: int = 0, *, ctx: Context[Any, Any]
     ) -> Annotated[CallToolResult, RucioMyToolResult]:
         """Tool description — shown to the LLM as the tool's purpose."""
