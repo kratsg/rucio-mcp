@@ -44,9 +44,11 @@ class TestToolConcurrency:
     async def test_blocking_rucio_calls_overlap(
         self, ping_tool: Any, mock_ctx: MagicMock, mock_rucio_client: MagicMock
     ) -> None:
-        mock_rucio_client.ping.side_effect = lambda: (
-            time.sleep(_DELAY) or {"version": "35.0.0"}
-        )
+        def slow_ping() -> dict[str, str]:
+            time.sleep(_DELAY)
+            return {"version": "35.0.0"}
+
+        mock_rucio_client.ping.side_effect = slow_ping
 
         started = time.perf_counter()
         await _fan_out(ping_tool, mock_ctx)
