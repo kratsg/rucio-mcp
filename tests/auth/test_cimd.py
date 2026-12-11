@@ -8,11 +8,10 @@ DCR's POST /register and any server-side per-client storage.
 from __future__ import annotations
 
 import asyncio
-import datetime
+import datetime as dt
 import socket
 import ssl
-from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
 
 import httpx2
@@ -34,6 +33,9 @@ from rucio_mcp.auth.cimd import (
     redirect_uri_matches,
     resolve_cimd_client,
 )
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 _CLIENT_URL = "https://93.184.216.34/.well-known/oauth-client"
 _LOOPBACK_CB = "http://localhost:51763/callback"
@@ -410,15 +412,15 @@ def _self_signed_cert(hostname: str, tmp_path: Path) -> Path:
     """Write a self-signed cert + key (PEM, one file) valid only for *hostname*."""
     key = ec.generate_private_key(ec.SECP256R1())
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, hostname)])
-    now = datetime.datetime.now(datetime.UTC)
+    now = dt.datetime.now(dt.UTC)
     cert = (
         x509.CertificateBuilder()
         .subject_name(name)
         .issuer_name(name)
         .public_key(key.public_key())
         .serial_number(x509.random_serial_number())
-        .not_valid_before(now - datetime.timedelta(minutes=1))
-        .not_valid_after(now + datetime.timedelta(hours=1))
+        .not_valid_before(now - dt.timedelta(minutes=1))
+        .not_valid_after(now + dt.timedelta(hours=1))
         .add_extension(x509.SubjectAlternativeName([x509.DNSName(hostname)]), False)
         .sign(key, hashes.SHA256())
     )
