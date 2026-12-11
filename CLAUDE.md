@@ -100,10 +100,11 @@ context manager passed to `MCPServer` **once**, when the session manager starts
 (i.e. once per process for `_make_stdio_mcp`, once per site when the parent
 Starlette app's combined lifespan calls `mcp.session_manager.run()`), and reuses
 that single yielded state — the
-`{"client_factory": factory, "read_only": read_only}` dict — across every
-session for that server, rather than entering the lifespan per-session. This is
-why `client_factory` must itself be session-aware (`BearerTokenClientFactory`'s
-per-session-id cache) instead of relying on a fresh lifespan per session.
+`{"client_factory": factory, "read_only": read_only, "rule_settings": rule_settings}`
+dict — across every session for that server, rather than entering the lifespan
+per-session. This is why `client_factory` must itself be session-aware
+(`BearerTokenClientFactory`'s per-session-id cache) instead of relying on a
+fresh lifespan per session.
 
 ### `TokenInjectedClient`
 
@@ -156,7 +157,7 @@ steps in `docs/contributing.md` § "Contributing a new site".
 
 ```
 src/rucio_mcp/
-├── cli.py          # argparse: `rucio-mcp serve [--transport {stdio,http}] [--site SITE] [--shared-secret SECRET] [--metrics-port PORT] ...`
+├── cli.py          # argparse: `rucio-mcp serve [--transport {stdio,http}] [--site SITE] [--shared-secret SECRET] [--metrics-port PORT] [--max-rule-copies N] [--max-rule-lifetime SEC] [--allow-purge-replicas] [--enable-admin-tools] ...`
 ├── server.py       # MCPServer setup; _InstrumentedFastMCP; _make_stdio_mcp / _make_site_mcp / _make_http_app;
 │                   # _make_shared_secret_mcp / _make_shared_secret_app (shared-secret HTTP); serve()
 ├── metrics.py      # Prometheus metrics: HTTP counters (PrometheusMiddleware), tool-call counter +
