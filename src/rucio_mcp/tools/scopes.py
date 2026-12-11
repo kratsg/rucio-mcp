@@ -13,6 +13,7 @@ from rucio_mcp.tools._helpers import (
     build_hints,
     classify_error,
     get_rucio_client,
+    offload,
     paginate_iter,
 )
 
@@ -46,7 +47,8 @@ def register(mcp: MCPServer) -> None:
             title="List scopes", read_only_hint=True, open_world_hint=True
         )
     )
-    async def rucio_list_scopes(
+    @offload
+    def rucio_list_scopes(
         pattern: str = "",
         limit: int = 100,
         offset: int = 0,
@@ -117,7 +119,8 @@ def register(mcp: MCPServer) -> None:
             open_world_hint=True,
         )
     )
-    async def rucio_list_scopes_for_account(
+    @offload
+    def rucio_list_scopes_for_account(
         account: str = "",
         pattern: str = "",
         limit: int = 100,

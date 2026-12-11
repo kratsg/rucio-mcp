@@ -15,6 +15,7 @@ from rucio_mcp.tools._helpers import (
     format_list,
     get_rucio_client,
     human_bytes,
+    offload,
     paginate_iter,
 )
 
@@ -83,7 +84,8 @@ def register(mcp: MCPServer) -> None:
             open_world_hint=True,
         )
     )
-    async def rucio_get_local_account_usage(
+    @offload
+    def rucio_get_local_account_usage(
         account: str = "",
         rse: str = "",
         hide_zero: bool = True,
@@ -167,7 +169,8 @@ def register(mcp: MCPServer) -> None:
             title="Show account quota limits", read_only_hint=True, open_world_hint=True
         )
     )
-    async def rucio_get_local_account_limits(
+    @offload
+    def rucio_get_local_account_limits(
         account: str = "",
         rse_expression: str = "",
         *,
@@ -224,7 +227,8 @@ def register(mcp: MCPServer) -> None:
             title="List accounts", read_only_hint=True, open_world_hint=True
         )
     )
-    async def rucio_list_accounts(
+    @offload
+    def rucio_list_accounts(
         account_type: str = "",
         identity: str = "",
         limit: int = 100,
@@ -286,7 +290,8 @@ def register(mcp: MCPServer) -> None:
             title="Show account details", read_only_hint=True, open_world_hint=True
         )
     )
-    async def rucio_get_account(
+    @offload
+    def rucio_get_account(
         account: str = "",
         *,
         ctx: Context[Any, Any],
@@ -330,7 +335,8 @@ def register(mcp: MCPServer) -> None:
             open_world_hint=True,
         )
     )
-    async def rucio_list_account_rules(
+    @offload
+    def rucio_list_account_rules(
         account: str = "",
         limit: int = 50,
         offset: int = 0,
