@@ -373,6 +373,26 @@ accidentally create rules or modify existing ones.
 
 <!-- --8<-- [end:read-only] -->
 
+<!-- --8<-- [start:rule-limits] -->
+
+## Rule limits and admin tools
+
+Rule-mutating tools are bounded by conservative, operator-set defaults. Rules
+are always owned by the authenticated account (`rucio_add_rule` has no `account`
+parameter).
+
+| Flag                      | Env var                          | Default          | Effect                                                                                                          |
+| ------------------------- | -------------------------------- | ---------------- | --------------------------------------------------------------------------------------------------------------- |
+| `--max-rule-copies N`     | `RUCIO_MCP_MAX_RULE_COPIES`      | `2`              | Largest `copies` `rucio_add_rule` accepts; `0` disables the cap                                                 |
+| `--max-rule-lifetime SEC` | `RUCIO_MCP_MAX_RULE_LIFETIME`    | `2592000` (30 d) | Largest lifetime `rucio_add_rule` accepts, and its default; `0` disables the cap and permits non-expiring rules |
+| `--allow-purge-replicas`  | `RUCIO_MCP_ALLOW_PURGE_REPLICAS` | off              | Let `rucio_delete_rule` use `purge_replicas=True`                                                               |
+| `--enable-admin-tools`    | `RUCIO_MCP_ENABLE_ADMIN_TOOLS`   | off              | List `rucio_approve_rule` and `rucio_deny_rule`; withheld from the tool list otherwise                          |
+
+Boolean env vars accept `1`, `true`, `yes`, or `on`. These limits apply in every
+mode (stdio, OIDC HTTP, shared-secret, broker).
+
+<!-- --8<-- [end:rule-limits] -->
+
 <!-- --8<-- [start:tools] -->
 
 ## Available tools
@@ -413,12 +433,12 @@ accidentally create rules or modify existing ones.
 | `rucio_get_replication_rule`   | —      | Detailed info for a specific rule               |
 | `rucio_list_rule_history`      | —      | Full state history of rules for a DID           |
 | `rucio_add_rule`               | ✓      | Create a new replication rule                   |
-| `rucio_delete_rule`            | ✓      | Delete a rule (optionally purge replicas)       |
+| `rucio_delete_rule`            | ✓      | Delete a rule (purging replicas is opt-in)      |
 | `rucio_update_rule`            | ✓      | Update lifetime, locked flag, comment, activity |
 | `rucio_reduce_rule`            | ✓      | Reduce the number of copies in a rule           |
 | `rucio_move_rule`              | ✓      | Move a rule to a different RSE expression       |
-| `rucio_approve_rule`           | ✓      | Approve a rule awaiting approval                |
-| `rucio_deny_rule`              | ✓      | Deny a rule awaiting approval                   |
+| `rucio_approve_rule`           | ✓      | Approve a rule awaiting approval (admin)        |
+| `rucio_deny_rule`              | ✓      | Deny a rule awaiting approval (admin)           |
 
 ### RSEs and storage
 

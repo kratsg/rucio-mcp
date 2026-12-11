@@ -352,3 +352,5 @@ and `event` on every line. The verbosity is `--log-level`.
 Stdio transport keeps stdout for the MCP protocol and writes no JSON lines.
 
 --8<-- "README.md:read-only"
+
+--8<-- "README.md:rule-limits"

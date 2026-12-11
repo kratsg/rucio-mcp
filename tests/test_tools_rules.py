@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from mcp.server.mcpserver import MCPServer
 
+from rucio_mcp.tools._helpers import RuleSettings
 from rucio_mcp.tools.rules import register
 
 if TYPE_CHECKING:
@@ -19,7 +20,7 @@ if TYPE_CHECKING:
 @pytest.fixture
 def rule_tools() -> dict[str, Any]:
     mcp = MCPServer("test")
-    register(mcp, read_only=False)
+    register(mcp, read_only=False, settings=RuleSettings(enable_admin_tools=True))
     return {tool.name: tool for tool in mcp._tool_manager.list_tools()}
 
 
@@ -31,6 +32,23 @@ def registered_tools(
 
 
 class TestRuleToolsRegistration:
+    def test_admin_tools_withheld_by_default(self) -> None:
+        mcp = MCPServer("test")
+        register(mcp, read_only=False)
+        names = {tool.name for tool in mcp._tool_manager.list_tools()}
+        assert "rucio_add_rule" in names
+        assert {"rucio_approve_rule", "rucio_deny_rule"}.isdisjoint(names)
+
+    def test_admin_tools_registered_when_enabled(
+        self, rule_tools: dict[str, Any]
+    ) -> None:
+        assert {"rucio_approve_rule", "rucio_deny_rule"} <= rule_tools.keys()
+
+    def test_add_rule_has_no_account_parameter(
+        self, rule_tools: dict[str, Any]
+    ) -> None:
+        assert "account" not in rule_tools["rucio_add_rule"].parameters["properties"]
+
     def test_read_only_registers_only_query_tools(self) -> None:
         mcp = MCPServer("test")
         register(mcp, read_only=True)
@@ -375,6 +393,103 @@ class TestRucioAddRule:
         assert call_args[0][2] == "tier=1"
         assert call_args[1]["lifetime"] == 86400
 
+    async def test_default_lifetime_is_thirty_days(
+        self,
+        registered_tools: dict[str, Callable[..., Awaitable[CallToolResult]]],
+        mock_ctx: MagicMock,
+        mock_rucio_client: MagicMock,
+    ) -> None:
+        mock_rucio_client.add_replication_rule.return_value = ["rule-id-xyz"]
+        fn = registered_tools["rucio_add_rule"]
+        await fn("s:n", copies=1, rse_expression="X", ctx=mock_ctx)
+        assert (
+            mock_rucio_client.add_replication_rule.call_args[1]["lifetime"] == 2592000
+        )
+
+    async def test_default_lifetime_clamped_to_lower_max(
+        self,
+        registered_tools: dict[str, Callable[..., Awaitable[CallToolResult]]],
+        mock_ctx: MagicMock,
+        mock_rucio_client: MagicMock,
+    ) -> None:
+        mock_ctx.request_context.lifespan_context["rule_settings"] = RuleSettings(
+            max_lifetime=3600
+        )
+        mock_rucio_client.add_replication_rule.return_value = ["rule-id-xyz"]
+        fn = registered_tools["rucio_add_rule"]
+        await fn("s:n", copies=1, rse_expression="X", ctx=mock_ctx)
+        assert mock_rucio_client.add_replication_rule.call_args[1]["lifetime"] == 3600
+
+    @pytest.mark.parametrize("lifetime", [0, 2592001, -5])
+    async def test_lifetime_outside_max_rejected(
+        self,
+        registered_tools: dict[str, Callable[..., Awaitable[CallToolResult]]],
+        mock_ctx: MagicMock,
+        mock_rucio_client: MagicMock,
+        tool_text: Callable[[CallToolResult], str],
+        lifetime: int,
+    ) -> None:
+        fn = registered_tools["rucio_add_rule"]
+        result = await fn(
+            "s:n", copies=1, rse_expression="X", lifetime=lifetime, ctx=mock_ctx
+        )
+        assert result.is_error is True
+        assert "--max-rule-lifetime" in tool_text(result)
+        mock_rucio_client.add_replication_rule.assert_not_called()
+
+    async def test_lifetime_zero_allowed_when_max_disabled(
+        self,
+        registered_tools: dict[str, Callable[..., Awaitable[CallToolResult]]],
+        mock_ctx: MagicMock,
+        mock_rucio_client: MagicMock,
+    ) -> None:
+        mock_ctx.request_context.lifespan_context["rule_settings"] = RuleSettings(
+            max_lifetime=0
+        )
+        mock_rucio_client.add_replication_rule.return_value = ["rule-id-xyz"]
+        fn = registered_tools["rucio_add_rule"]
+        result = await fn("s:n", copies=1, rse_expression="X", lifetime=0, ctx=mock_ctx)
+        assert result.is_error is not True
+        assert "lifetime" not in mock_rucio_client.add_replication_rule.call_args[1]
+
+    async def test_copies_above_cap_rejected(
+        self,
+        registered_tools: dict[str, Callable[..., Awaitable[CallToolResult]]],
+        mock_ctx: MagicMock,
+        mock_rucio_client: MagicMock,
+        tool_text: Callable[[CallToolResult], str],
+    ) -> None:
+        fn = registered_tools["rucio_add_rule"]
+        result = await fn("s:n", copies=3, rse_expression="X", ctx=mock_ctx)
+        assert result.is_error is True
+        assert "--max-rule-copies" in tool_text(result)
+        mock_rucio_client.add_replication_rule.assert_not_called()
+
+    async def test_copies_cap_is_configurable(
+        self,
+        registered_tools: dict[str, Callable[..., Awaitable[CallToolResult]]],
+        mock_ctx: MagicMock,
+        mock_rucio_client: MagicMock,
+    ) -> None:
+        mock_ctx.request_context.lifespan_context["rule_settings"] = RuleSettings(
+            max_copies=5
+        )
+        mock_rucio_client.add_replication_rule.return_value = ["rule-id-xyz"]
+        fn = registered_tools["rucio_add_rule"]
+        await fn("s:n", copies=5, rse_expression="X", ctx=mock_ctx)
+        mock_rucio_client.add_replication_rule.assert_called_once()
+
+    async def test_account_never_forwarded(
+        self,
+        registered_tools: dict[str, Callable[..., Awaitable[CallToolResult]]],
+        mock_ctx: MagicMock,
+        mock_rucio_client: MagicMock,
+    ) -> None:
+        mock_rucio_client.add_replication_rule.return_value = ["rule-id-xyz"]
+        fn = registered_tools["rucio_add_rule"]
+        await fn("s:n", copies=1, rse_expression="X", ctx=mock_ctx)
+        assert "account" not in mock_rucio_client.add_replication_rule.call_args[1]
+
     async def test_blocked_in_read_only_mode(
         self,
         registered_tools: dict[str, Callable[..., Awaitable[CallToolResult]]],
@@ -433,12 +548,28 @@ class TestRucioDeleteRule:
         )
         assert "deleted" in tool_text(result).lower()
 
-    async def test_purge_replicas(
+    async def test_purge_replicas_rejected_by_default(
+        self,
+        registered_tools: dict[str, Callable[..., Awaitable[CallToolResult]]],
+        mock_ctx: MagicMock,
+        mock_rucio_client: MagicMock,
+        tool_text: Callable[[CallToolResult], str],
+    ) -> None:
+        fn = registered_tools["rucio_delete_rule"]
+        result = await fn("abc123", purge_replicas=True, ctx=mock_ctx)
+        assert result.is_error is True
+        assert "--allow-purge-replicas" in tool_text(result)
+        mock_rucio_client.delete_replication_rule.assert_not_called()
+
+    async def test_purge_replicas_when_allowed(
         self,
         registered_tools: dict[str, Callable[..., Awaitable[CallToolResult]]],
         mock_ctx: MagicMock,
         mock_rucio_client: MagicMock,
     ) -> None:
+        mock_ctx.request_context.lifespan_context["rule_settings"] = RuleSettings(
+            allow_purge_replicas=True
+        )
         fn = registered_tools["rucio_delete_rule"]
         await fn("abc123", purge_replicas=True, ctx=mock_ctx)
         mock_rucio_client.delete_replication_rule.assert_called_once_with(
@@ -483,6 +614,35 @@ class TestRucioDeleteRule:
 
 
 class TestRucioUpdateRule:
+    @pytest.mark.parametrize("lifetime", [2592001, -5])
+    async def test_lifetime_outside_max_rejected(
+        self,
+        registered_tools: dict[str, Callable[..., Awaitable[CallToolResult]]],
+        mock_ctx: MagicMock,
+        mock_rucio_client: MagicMock,
+        tool_text: Callable[[CallToolResult], str],
+        lifetime: int,
+    ) -> None:
+        fn = registered_tools["rucio_update_rule"]
+        result = await fn("abc123", lifetime=lifetime, ctx=mock_ctx)
+        assert result.is_error is True
+        assert "--max-rule-lifetime" in tool_text(result)
+        mock_rucio_client.update_replication_rule.assert_not_called()
+
+    async def test_lifetime_above_max_allowed_when_max_disabled(
+        self,
+        registered_tools: dict[str, Callable[..., Awaitable[CallToolResult]]],
+        mock_ctx: MagicMock,
+        mock_rucio_client: MagicMock,
+    ) -> None:
+        mock_ctx.request_context.lifespan_context["rule_settings"] = RuleSettings(
+            max_lifetime=0
+        )
+        fn = registered_tools["rucio_update_rule"]
+        result = await fn("abc123", lifetime=99999999, ctx=mock_ctx)
+        assert result.is_error is not True
+        mock_rucio_client.update_replication_rule.assert_called_once()
+
     async def test_updates_lifetime(
         self,
         registered_tools: dict[str, Callable[..., Awaitable[CallToolResult]]],

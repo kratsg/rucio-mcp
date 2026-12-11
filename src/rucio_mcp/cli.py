@@ -9,6 +9,16 @@ import sys
 from pathlib import Path
 
 from rucio_mcp.server import ping_server, serve
+from rucio_mcp.tools._helpers import (
+    DEFAULT_MAX_RULE_COPIES,
+    DEFAULT_MAX_RULE_LIFETIME,
+    RuleSettings,
+)
+
+
+def _env_flag(name: str) -> bool:
+    """Return whether the environment variable *name* is set to a true value."""
+    return os.environ.get(name, "").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def main() -> None:
@@ -28,6 +38,51 @@ def main() -> None:
         action="store_true",
         default=False,
         help="Disable all write operations (add/delete/update rules, etc.)",
+    )
+    serve_parser.add_argument(
+        "--max-rule-copies",
+        type=int,
+        default=int(
+            os.environ.get("RUCIO_MCP_MAX_RULE_COPIES", DEFAULT_MAX_RULE_COPIES)
+        ),
+        metavar="N",
+        help=(
+            "Largest number of copies rucio_add_rule accepts; 0 disables the cap "
+            f"(env: RUCIO_MCP_MAX_RULE_COPIES; default: {DEFAULT_MAX_RULE_COPIES})."
+        ),
+    )
+    serve_parser.add_argument(
+        "--max-rule-lifetime",
+        type=int,
+        default=int(
+            os.environ.get("RUCIO_MCP_MAX_RULE_LIFETIME", DEFAULT_MAX_RULE_LIFETIME)
+        ),
+        metavar="SECONDS",
+        help=(
+            "Largest rule lifetime in seconds rucio_add_rule accepts, and the "
+            "lifetime used when none is given. 0 disables the cap and permits "
+            "rules that never expire "
+            f"(env: RUCIO_MCP_MAX_RULE_LIFETIME; default: {DEFAULT_MAX_RULE_LIFETIME}, "
+            "30 days)."
+        ),
+    )
+    serve_parser.add_argument(
+        "--allow-purge-replicas",
+        action="store_true",
+        default=_env_flag("RUCIO_MCP_ALLOW_PURGE_REPLICAS"),
+        help=(
+            "Let rucio_delete_rule purge replicas immediately "
+            "(env: RUCIO_MCP_ALLOW_PURGE_REPLICAS)."
+        ),
+    )
+    serve_parser.add_argument(
+        "--enable-admin-tools",
+        action="store_true",
+        default=_env_flag("RUCIO_MCP_ENABLE_ADMIN_TOOLS"),
+        help=(
+            "Expose the admin rule tools rucio_approve_rule and rucio_deny_rule "
+            "(env: RUCIO_MCP_ENABLE_ADMIN_TOOLS)."
+        ),
     )
     serve_parser.add_argument(
         "--transport",
@@ -211,6 +266,12 @@ def main() -> None:
             poll_timeout=args.poll_timeout,
             forwarded_allow_ips=args.forwarded_allow_ips,
             log_level=args.log_level,
+            rule_settings=RuleSettings(
+                max_copies=args.max_rule_copies,
+                max_lifetime=args.max_rule_lifetime,
+                allow_purge_replicas=args.allow_purge_replicas,
+                enable_admin_tools=args.enable_admin_tools,
+            ),
         )
     elif args.command == "ping":
         ping_server(site=args.site, rucio_cfg=args.rucio_cfg)

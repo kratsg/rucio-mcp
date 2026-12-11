@@ -117,20 +117,24 @@ state.
 
 CLI flags:
 
-| Flag                    | Env var                   | Default     | Description                                                                              |
-| ----------------------- | ------------------------- | ----------- | ---------------------------------------------------------------------------------------- |
-| `--transport`           | —                         | `stdio`     | `stdio` or `http`                                                                        |
-| `--site`                | —                         | `escape`    | Site preset name (repeatable for HTTP multi-site)                                        |
-| `--resource-url`        | `RUCIO_MCP_RESOURCE_URL`  | —           | Public URL of this MCP server (required for http)                                        |
-| `--rucio-cfg`           | —                         | preset cfg  | Override rucio.cfg (single site only in http mode)                                       |
-| `--auth-type`           | —                         | from cfg    | Override RUCIO_AUTH_TYPE (stdio + shared-secret http; ignored in OIDC http)              |
-| `--shared-secret`       | `RUCIO_MCP_SHARED_SECRET` | —           | Serve one pre-authenticated client behind a static bearer (http, single site; no OIDC)   |
-| `--host`                | —                         | `127.0.0.1` | Bind address                                                                             |
-| `--port`                | —                         | `8000`      | Bind port                                                                                |
-| `--metrics-port`        | —                         | `9001`      | Port for the Prometheus `/metrics` endpoint (http)                                       |
-| `--poll-timeout`        | —                         | `180`       | Seconds to wait for OIDC login to complete (http)                                        |
-| `--forwarded-allow-ips` | —                         | `127.0.0.1` | Comma-separated IPs (or `*`) trusted to set `X-Forwarded-For` (http, reverse proxy only) |
-| `--read-only`           | —                         | false       | Disable write tools (add/delete/update rules)                                            |
+| Flag                     | Env var                          | Default     | Description                                                                              |
+| ------------------------ | -------------------------------- | ----------- | ---------------------------------------------------------------------------------------- |
+| `--transport`            | —                                | `stdio`     | `stdio` or `http`                                                                        |
+| `--site`                 | —                                | `escape`    | Site preset name (repeatable for HTTP multi-site)                                        |
+| `--resource-url`         | `RUCIO_MCP_RESOURCE_URL`         | —           | Public URL of this MCP server (required for http)                                        |
+| `--rucio-cfg`            | —                                | preset cfg  | Override rucio.cfg (single site only in http mode)                                       |
+| `--auth-type`            | —                                | from cfg    | Override RUCIO_AUTH_TYPE (stdio + shared-secret http; ignored in OIDC http)              |
+| `--shared-secret`        | `RUCIO_MCP_SHARED_SECRET`        | —           | Serve one pre-authenticated client behind a static bearer (http, single site; no OIDC)   |
+| `--host`                 | —                                | `127.0.0.1` | Bind address                                                                             |
+| `--port`                 | —                                | `8000`      | Bind port                                                                                |
+| `--metrics-port`         | —                                | `9001`      | Port for the Prometheus `/metrics` endpoint (http)                                       |
+| `--poll-timeout`         | —                                | `180`       | Seconds to wait for OIDC login to complete (http)                                        |
+| `--forwarded-allow-ips`  | —                                | `127.0.0.1` | Comma-separated IPs (or `*`) trusted to set `X-Forwarded-For` (http, reverse proxy only) |
+| `--read-only`            | —                                | false       | Disable write tools (add/delete/update rules)                                            |
+| `--max-rule-copies`      | `RUCIO_MCP_MAX_RULE_COPIES`      | `2`         | Cap on `copies` for `rucio_add_rule` (0 = no cap); see [rule limits](configuration.md)   |
+| `--max-rule-lifetime`    | `RUCIO_MCP_MAX_RULE_LIFETIME`    | `2592000`   | Cap and default rule lifetime in seconds (0 = no cap, permits non-expiring rules)        |
+| `--allow-purge-replicas` | `RUCIO_MCP_ALLOW_PURGE_REPLICAS` | false       | Let `rucio_delete_rule` purge replicas                                                   |
+| `--enable-admin-tools`   | `RUCIO_MCP_ENABLE_ADMIN_TOOLS`   | false       | List `rucio_approve_rule` / `rucio_deny_rule`                                            |
 
 ### MCP client configuration
 

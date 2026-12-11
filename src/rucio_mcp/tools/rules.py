@@ -9,7 +9,10 @@ from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import BaseModel
 
 from rucio_mcp.tools._helpers import (
+    DEFAULT_MAX_RULE_LIFETIME,
+    DEFAULT_RULE_SETTINGS,
     RULE_LIST_KEYS,
+    RuleSettings,
     build_hints,
     check_write_allowed,
     classify_error,
@@ -149,12 +152,15 @@ class RucioDenyRuleResult(BaseModel):
     denied: bool
 
 
-def register(mcp: MCPServer, *, read_only: bool) -> None:
+def register(
+    mcp: MCPServer, *, read_only: bool, settings: RuleSettings = DEFAULT_RULE_SETTINGS
+) -> None:
     """Register replication rule tools with the MCP server.
 
     With *read_only*, only the query tools are registered: ``--read-only``
     withholds the write tools from ``tools/list`` instead of listing tools it
-    would always refuse.
+    would always refuse. The approve/deny tools are admin operations and are
+    registered only when ``settings.enable_admin_tools`` is set.
     """
 
     @mcp.tool(
@@ -439,7 +445,7 @@ def register(mcp: MCPServer, *, read_only: bool) -> None:
         dids: str,
         copies: int,
         rse_expression: str,
-        lifetime: int = 0,
+        lifetime: int | None = None,
         grouping: str = "DATASET",
         locked: bool = False,
         source_replica_expression: str = "",
@@ -449,7 +455,6 @@ def register(mcp: MCPServer, *, read_only: bool) -> None:
         ask_approval: bool = False,
         asynchronous: bool = False,
         delay_injection: int = 0,
-        account: str = "",
         weight: str = "",
         *,
         ctx: Context[Any, Any],
@@ -458,14 +463,17 @@ def register(mcp: MCPServer, *, read_only: bool) -> None:
 
         Submits a replication rule that instructs Rucio to ensure ``copies``
         copies of each DID exist at RSEs matching ``rse_expression``. Returns
-        the new rule ID(s).
+        the new rule ID(s). The rule is owned by the authenticated account.
 
         Args:
             dids: One or more space-separated DIDs in ``scope:name`` format.
-            copies: Number of copies to create at matching RSEs.
+            copies: Number of copies to create at matching RSEs. The server
+                caps this (default maximum 2); larger requests are rejected.
             rse_expression: Boolean RSE expression for the destination.
                 Examples: ``CERN-PROD_DATADISK``, ``tier=1&country=US``.
-            lifetime: Rule lifetime in seconds. 0 means no expiry.
+            lifetime: Rule lifetime in seconds. Defaults to 30 days
+                (2592000). The server caps this (default maximum 30 days);
+                0 (no expiry) and values above the cap are rejected.
             grouping: How to group files: ``DATASET`` (default), ``ALL``,
                 or ``NONE``.
             locked: If True, the rule cannot be deleted.
@@ -481,12 +489,29 @@ def register(mcp: MCPServer, *, read_only: bool) -> None:
             asynchronous: If True, create the rule asynchronously.
             delay_injection: Seconds to wait before applying the rule (implies
                 asynchronous).
-            account: Account that owns the rule. Defaults to the authenticated
-                account.
             weight: RSE weight attribute to use for replica selection.
         """
         if err := check_write_allowed(ctx.request_context.lifespan_context):
             return err
+
+        rule_settings = ctx.request_context.lifespan_context["rule_settings"]
+        if rule_settings.max_copies and copies > rule_settings.max_copies:
+            return error_result(
+                f"Error: copies={copies} exceeds the server limit of "
+                f"{rule_settings.max_copies} (--max-rule-copies)."
+            )
+        if lifetime is None:
+            lifetime = DEFAULT_MAX_RULE_LIFETIME
+            if rule_settings.max_lifetime:
+                lifetime = min(lifetime, rule_settings.max_lifetime)
+        elif rule_settings.max_lifetime and not (
+            0 < lifetime <= rule_settings.max_lifetime
+        ):
+            return error_result(
+                f"Error: lifetime={lifetime} is outside the allowed range of "
+                f"1 to {rule_settings.max_lifetime} seconds "
+                "(--max-rule-lifetime); rules cannot be permanent."
+            )
 
         did_list = dids.split()
         parsed = []
@@ -514,8 +539,6 @@ def register(mcp: MCPServer, *, read_only: bool) -> None:
             kwargs["asynchronous"] = asynchronous
         if delay_injection:
             kwargs["delay_injection"] = delay_injection
-        if account:
-            kwargs["account"] = account
         if weight:
             kwargs["weight"] = weight
 
@@ -568,10 +591,23 @@ def register(mcp: MCPServer, *, read_only: bool) -> None:
         Args:
             rule_id: The replication rule UUID to delete.
             purge_replicas: If True, immediately remove the replicas covered
-                by this rule rather than waiting for the reaper.
+                by this rule rather than waiting for the reaper. Disabled
+                unless the operator enabled it; requests with True are
+                rejected otherwise.
         """
         if err := check_write_allowed(ctx.request_context.lifespan_context):
             return err
+        if (
+            purge_replicas
+            and not ctx.request_context.lifespan_context[
+                "rule_settings"
+            ].allow_purge_replicas
+        ):
+            return error_result(
+                "Error: purge_replicas is disabled on this server "
+                "(--allow-purge-replicas). Retry without purge_replicas; "
+                "the reaper removes replicas once no rule protects them."
+            )
 
         client = get_rucio_client(ctx)
         try:
@@ -613,6 +649,8 @@ def register(mcp: MCPServer, *, read_only: bool) -> None:
         Args:
             rule_id: The replication rule UUID to update.
             lifetime: New lifetime in seconds from now. 0 means no change.
+                Capped by the server (default maximum 30 days); larger values
+                are rejected.
             locked: Set the locked flag (True = cannot be deleted, False =
                 unlock). Omit to leave unchanged.
             comment: Replace the rule's comment. Omit to leave unchanged.
@@ -621,6 +659,15 @@ def register(mcp: MCPServer, *, read_only: bool) -> None:
         """
         if err := check_write_allowed(ctx.request_context.lifespan_context):
             return err
+
+        max_lifetime = ctx.request_context.lifespan_context[
+            "rule_settings"
+        ].max_lifetime
+        if max_lifetime and (lifetime < 0 or lifetime > max_lifetime):
+            return error_result(
+                f"Error: lifetime={lifetime} is outside the allowed range of "
+                f"1 to {max_lifetime} seconds (--max-rule-lifetime)."
+            )
 
         options: dict[str, Any] = {}
         if lifetime:
@@ -757,6 +804,11 @@ def register(mcp: MCPServer, *, read_only: bool) -> None:
             ],
             structured_content=payload.model_dump(mode="json"),
         )
+
+    # The tools below are admin operations, a separate capability from the
+    # user-level writes above.
+    if not settings.enable_admin_tools:
+        return
 
     @mcp.tool(
         annotations=ToolAnnotations(
