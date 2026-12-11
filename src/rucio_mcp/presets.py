@@ -22,6 +22,7 @@ PRESETS: dict[str, Preset] = {
         name="cms",
         description="CMS at CERN (OIDC — stdio and HTTP mode)",
         config_resource="cms.cfg",
+        nomenclature_resource="nomenclature/cms.md",
         post_init_hint=textwrap.dedent("""\
             Next steps:
               export RUCIO_ACCOUNT=<your-cms-account>
