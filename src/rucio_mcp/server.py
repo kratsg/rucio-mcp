@@ -77,6 +77,21 @@ from rucio_mcp.tools import (
     subscriptions,
 )
 
+# Tool modules registered on every transport. `ping` and `rules` are registered
+# separately (ping's instructions differ by transport; rules takes `read_only`);
+# stdio and shared-secret modes also add `proxy` (voms-proxy-info), which has no
+# meaning where the server holds no env proxy.
+_TOOL_MODULES = [
+    dids,
+    replicas,
+    scopes,
+    rses,
+    account,
+    locks,
+    rucio_requests,
+    subscriptions,
+]
+
 _STDIO_PREAMBLE = (
     "MCP server for Rucio data management. "
     "Provides tools to discover datasets, check replica locations, "
@@ -315,18 +330,9 @@ def _make_stdio_mcp(
         instructions=_build_instructions(preset, transport="stdio"),
     )
 
-    for _module in [
-        dids,
-        replicas,
-        scopes,
-        rses,
-        account,
-        proxy,
-        locks,
-        rucio_requests,
-        subscriptions,
-    ]:
+    for _module in _TOOL_MODULES:
         _module.register(mcp)
+    proxy.register(mcp)
     rules.register(mcp, read_only=read_only)
     ping.register(mcp, transport="stdio")
 
@@ -398,16 +404,7 @@ def _make_site_mcp(
     )
 
     register_bridge_routes(mcp, provider)
-    for _module in [
-        dids,
-        replicas,
-        scopes,
-        rses,
-        account,
-        locks,
-        rucio_requests,
-        subscriptions,
-    ]:
+    for _module in _TOOL_MODULES:
         _module.register(mcp)
     rules.register(mcp, read_only=read_only)
     ping.register(mcp, transport="http")
@@ -459,18 +456,9 @@ def _make_shared_secret_mcp(
         ),
     )
 
-    for _module in [
-        dids,
-        replicas,
-        scopes,
-        rses,
-        account,
-        proxy,
-        locks,
-        rucio_requests,
-        subscriptions,
-    ]:
+    for _module in _TOOL_MODULES:
         _module.register(mcp)
+    proxy.register(mcp)
     rules.register(mcp, read_only=read_only)
     ping.register(mcp, transport="stdio")
     register_resources(mcp, site_name, preset.nomenclature_resource)
@@ -528,21 +516,76 @@ def _make_broker_mcp(
     # Same tool set as the OIDC per-site server: no proxy module (the server
     # holds no env proxy to inspect) and no rucio_token_info (the bearer is
     # injected by the aggregator, not managed by the user).
-    for _module in [
-        dids,
-        replicas,
-        scopes,
-        rses,
-        account,
-        locks,
-        rucio_requests,
-        subscriptions,
-    ]:
+    for _module in _TOOL_MODULES:
         _module.register(mcp)
     rules.register(mcp, read_only=read_only)
     ping.register(mcp, transport="stdio")
     register_resources(mcp, site_name, preset.nomenclature_resource)
     return mcp
+
+
+def _assemble_parent_app(
+    *,
+    mount_routes: list[BaseRoute],
+    sites: list[str],
+    resource_url: str,
+    read_only: bool,
+    lifespan: Any,
+    bridge_stores: dict[str, Any] | None = None,
+) -> Starlette:
+    """Assemble the parent Starlette app shared by every HTTP transport mode.
+
+    *mount_routes* holds the per-site mounts (and, for the OIDC bridge, the
+    well-known proxy routes) that differ between modes.  This appends the common
+    ``/healthz`` and landing ``/`` routes, installs the request-log, site-path
+    normaliser and Prometheus middleware, disables slash redirects, and populates
+    ``app.state``.
+    """
+    _version = _pkg_version("rucio-mcp")
+
+    async def root_handler(request: Request) -> Response:
+        html = make_landing_html(
+            sites=request.app.state.sites,
+            resource_url=request.app.state.resource_url,
+            version=_version,
+            read_only=request.app.state.read_only,
+        )
+        return Response(html, media_type="text/html")
+
+    async def healthz_handler(_request: Request) -> Response:
+        return PlainTextResponse("ok")
+
+    routes: list[BaseRoute] = [
+        *mount_routes,
+        Route("/healthz", endpoint=healthz_handler, methods=["GET"]),
+        Route("/", endpoint=root_handler, methods=["GET"]),
+    ]
+    site_prefixes = frozenset(f"/site/{name}" for name in sites)
+    app = Starlette(
+        routes=routes,
+        lifespan=lifespan,
+        middleware=[
+            Middleware(RequestLogMiddleware),
+            Middleware(_SitePathNormalizerMiddleware, site_prefixes=site_prefixes),
+            Middleware(
+                PrometheusMiddleware,
+                filter_unhandled_paths=True,
+                excluded_paths=frozenset({"/healthz"}),
+                site_names=frozenset(sites),
+            ),
+        ],
+    )
+    # Prevent 307 redirects for /site/{name} → /site/{name}/. Without this,
+    # nginx ingresses that strip trailing slashes cause an infinite redirect
+    # loop: Starlette redirects POST /site/escape → /site/escape/, nginx strips
+    # the slash, pod sees /site/escape again → repeat forever.
+    app.router.redirect_slashes = False
+    if bridge_stores is not None:
+        app.state.bridge_stores = bridge_stores
+    app.state.sites = sites
+    app.state.resource_url = resource_url
+    app.state.read_only = read_only
+    return app
 
 
 def _make_broker_app(
@@ -633,46 +676,13 @@ def _wrap_single_site_app(
         async with mcp.session_manager.run():
             yield
 
-    _version = _pkg_version("rucio-mcp")
-
-    async def root_handler(request: Request) -> Response:
-        html = make_landing_html(
-            sites=request.app.state.sites,
-            resource_url=request.app.state.resource_url,
-            version=_version,
-            read_only=request.app.state.read_only,
-        )
-        return Response(html, media_type="text/html")
-
-    async def healthz_handler(_request: Request) -> Response:
-        return PlainTextResponse("ok")
-
-    routes: list[BaseRoute] = [
-        Mount(f"/site/{site_name}", app=sub_app),
-        Route("/healthz", endpoint=healthz_handler, methods=["GET"]),
-        Route("/", endpoint=root_handler, methods=["GET"]),
-    ]
-    site_prefixes = frozenset({f"/site/{site_name}"})
-    app = Starlette(
-        routes=routes,
+    return _assemble_parent_app(
+        mount_routes=[Mount(f"/site/{site_name}", app=sub_app)],
+        sites=[site_name],
+        resource_url=resource_url,
+        read_only=read_only,
         lifespan=_combined_lifespan,
-        middleware=[
-            Middleware(RequestLogMiddleware),
-            Middleware(_SitePathNormalizerMiddleware, site_prefixes=site_prefixes),
-            Middleware(
-                PrometheusMiddleware,
-                filter_unhandled_paths=True,
-                excluded_paths=frozenset({"/healthz"}),
-                site_names=frozenset({site_name}),
-            ),
-        ],
     )
-    # See _make_http_app: prevent 307 slash redirects that loop behind nginx.
-    app.router.redirect_slashes = False
-    app.state.sites = [site_name]
-    app.state.resource_url = resource_url
-    app.state.read_only = read_only
-    return app
 
 
 def _augment_as_metadata(body: bytes) -> bytes:
@@ -967,47 +977,14 @@ def _make_http_app(
     #       → authorization_servers: ["…/site/{name}"]
     #       → /.well-known/oauth-authorization-server/site/{name}
     #       → /site/{name}/{register,authorize,token}
-    _version = _pkg_version("rucio-mcp")
-
-    async def root_handler(request: Request) -> Response:
-        html = make_landing_html(
-            sites=request.app.state.sites,
-            resource_url=request.app.state.resource_url,
-            version=_version,
-            read_only=request.app.state.read_only,
-        )
-        return Response(html, media_type="text/html")
-
-    async def healthz_handler(_request: Request) -> Response:
-        return PlainTextResponse("ok")
-
-    routes.append(Route("/healthz", endpoint=healthz_handler, methods=["GET"]))
-    routes.append(Route("/", endpoint=root_handler, methods=["GET"]))
-    site_prefixes = frozenset(f"/site/{name}" for name in sites)
-    app = Starlette(
-        routes=routes,
+    return _assemble_parent_app(
+        mount_routes=routes,
+        sites=sites,
+        resource_url=resource_url,
+        read_only=read_only,
         lifespan=_combined_lifespan,
-        middleware=[
-            Middleware(RequestLogMiddleware),
-            Middleware(_SitePathNormalizerMiddleware, site_prefixes=site_prefixes),
-            Middleware(
-                PrometheusMiddleware,
-                filter_unhandled_paths=True,
-                excluded_paths=frozenset({"/healthz"}),
-                site_names=frozenset(sites),
-            ),
-        ],
+        bridge_stores=bridge_stores,
     )
-    # Prevent 307 redirects for /site/{name} → /site/{name}/. Without this,
-    # nginx ingresses that strip trailing slashes cause an infinite redirect
-    # loop: Starlette redirects POST /site/escape → /site/escape/, nginx strips
-    # the slash, pod sees /site/escape again → repeat forever.
-    app.router.redirect_slashes = False
-    app.state.bridge_stores = bridge_stores
-    app.state.sites = sites
-    app.state.resource_url = resource_url
-    app.state.read_only = read_only
-    return app
 
 
 def _run_http(
