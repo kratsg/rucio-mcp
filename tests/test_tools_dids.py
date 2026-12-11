@@ -210,8 +210,47 @@ class TestRucioGetDid:
         fn = registered_tools["rucio_get_did"]
         result = await fn("mc16_13TeV:some.container", ctx=mock_ctx)
         assert "rucio_list_container_replicas" in tool_text(result)
-        assert "rucio_list_content" not in tool_text(result)
         assert "rucio_get_metadata" not in tool_text(result)
+
+    async def test_container_hint_warns_stats_do_not_roll_up(
+        self,
+        registered_tools: dict[str, Callable[..., Awaitable[CallToolResult]]],
+        mock_ctx: MagicMock,
+        mock_rucio_client: MagicMock,
+        tool_text: Callable[[CallToolResult], str],
+    ) -> None:
+        mock_rucio_client.get_did.return_value = {
+            "scope": "mc16_13TeV",
+            "name": "some.container",
+            "type": "CONTAINER",
+            "bytes": 0,
+            "length": 0,
+        }
+        fn = registered_tools["rucio_get_did"]
+        result = await fn("mc16_13TeV:some.container", ctx=mock_ctx)
+        text = tool_text(result)
+        assert "do not roll up child datasets" in text
+        assert "`rucio_list_content mc16_13TeV:some.container`" in text
+        assert "`rucio_list_files mc16_13TeV:some.container`" in text
+        assert "`rucio_list_container_replicas mc16_13TeV:some.container`" in text
+
+    @pytest.mark.parametrize("did_type", ["DATASET", "FILE"])
+    async def test_non_container_hint_has_no_rollup_warning(
+        self,
+        registered_tools: dict[str, Callable[..., Awaitable[CallToolResult]]],
+        mock_ctx: MagicMock,
+        mock_rucio_client: MagicMock,
+        tool_text: Callable[[CallToolResult], str],
+        did_type: str,
+    ) -> None:
+        mock_rucio_client.get_did.return_value = {
+            "scope": "mc16_13TeV",
+            "name": "some.did",
+            "type": did_type,
+        }
+        fn = registered_tools["rucio_get_did"]
+        result = await fn("mc16_13TeV:some.did", ctx=mock_ctx)
+        assert "roll up" not in tool_text(result)
 
     async def test_dataset_hints_suggest_dataset_replicas(
         self,
