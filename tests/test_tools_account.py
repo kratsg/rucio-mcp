@@ -415,3 +415,99 @@ class TestRucioListAccountRules:
         fn = registered_tools["rucio_list_account_rules"]
         result = await fn(ctx=mock_ctx)
         assert tool_text(result).startswith("Error:")
+
+
+class TestListAccountRulesStateFilter:
+    @pytest.mark.parametrize(
+        ("state", "letter"),
+        [
+            ("OK", "O"),
+            ("replicating", "R"),
+            ("STUCK", "S"),
+            ("SUSPENDED", "U"),
+            ("WAITING_APPROVAL", "W"),
+            ("INJECT", "I"),
+            ("O", "O"),
+            ("u", "U"),
+        ],
+    )
+    async def test_state_mapped_to_rucio_letter(
+        self,
+        registered_tools: dict[str, Callable[..., Awaitable[CallToolResult]]],
+        mock_ctx: MagicMock,
+        mock_rucio_client: MagicMock,
+        state: str,
+        letter: str,
+    ) -> None:
+        mock_rucio_client.account = "gstark"
+        mock_rucio_client.list_replication_rules.return_value = iter([])
+        fn = registered_tools["rucio_list_account_rules"]
+        await fn(state=state, ctx=mock_ctx)
+        mock_rucio_client.list_replication_rules.assert_called_once_with(
+            filters={"account": "gstark", "state": letter}
+        )
+
+    async def test_invalid_state_is_error(
+        self,
+        registered_tools: dict[str, Callable[..., Awaitable[CallToolResult]]],
+        mock_ctx: MagicMock,
+        mock_rucio_client: MagicMock,
+        tool_text: Callable[[CallToolResult], str],
+    ) -> None:
+        mock_rucio_client.account = "gstark"
+        fn = registered_tools["rucio_list_account_rules"]
+        result = await fn(state="BOGUS", ctx=mock_ctx)
+        assert result.is_error is True
+        assert "BOGUS" in tool_text(result)
+        assert "STUCK" in tool_text(result)
+        mock_rucio_client.list_replication_rules.assert_not_called()
+
+    async def test_state_echoed_in_structured_content(
+        self,
+        registered_tools: dict[str, Callable[..., Awaitable[CallToolResult]]],
+        mock_ctx: MagicMock,
+        mock_rucio_client: MagicMock,
+    ) -> None:
+        mock_rucio_client.account = "gstark"
+        mock_rucio_client.list_replication_rules.return_value = iter([])
+        fn = registered_tools["rucio_list_account_rules"]
+        result = await fn(state="stuck", ctx=mock_ctx)
+        assert result.structured_content is not None
+        assert result.structured_content["state"] == "STUCK"
+
+    async def test_table_is_slimmed_to_curated_columns(
+        self,
+        registered_tools: dict[str, Callable[..., Awaitable[CallToolResult]]],
+        mock_ctx: MagicMock,
+        mock_rucio_client: MagicMock,
+        tool_text: Callable[[CallToolResult], str],
+    ) -> None:
+        mock_rucio_client.account = "gstark"
+        row = {
+            "id": "rule-001",
+            "scope": "mc20_13TeV",
+            "name": "some.dataset",
+            "rse_expression": "CERN-PROD_DATADISK",
+            "state": "STUCK",
+            "locks_ok_cnt": 1,
+            "locks_replicating_cnt": 2,
+            "locks_stuck_cnt": 3,
+            "error": "boom",
+            "created_at": "2026-01-01T00:00:00",
+            "expires_at": None,
+            "subscription_id": "sub-should-not-appear",
+            "child_rule_id": "child-should-not-appear",
+        }
+        mock_rucio_client.list_replication_rules.return_value = iter([row])
+        fn = registered_tools["rucio_list_account_rules"]
+        result = await fn(ctx=mock_ctx)
+        text = tool_text(result)
+        for expected in ("rule-001", "mc20_13TeV", "some.dataset", "boom", "STUCK"):
+            assert expected in text
+        assert "sub-should-not-appear" not in text
+        assert "child-should-not-appear" not in text
+        # Structured content keeps the full rows.
+        assert result.structured_content is not None
+        assert result.structured_content["rules"][0]["subscription_id"] == (
+            "sub-should-not-appear"
+        )
