@@ -17,6 +17,7 @@ from rucio_mcp.tools._helpers import (
     error_result,
     format_list,
     get_rucio_client,
+    offload,
     paginate_iter,
     parse_did,
 )
@@ -87,7 +88,8 @@ def register(mcp: MCPServer) -> None:
             title="List file replicas", read_only_hint=True, open_world_hint=True
         )
     )
-    async def rucio_list_replicas(
+    @offload
+    def rucio_list_replicas(
         dids: str,
         protocols: str = "",
         rse_expression: str = "",
@@ -176,7 +178,8 @@ def register(mcp: MCPServer) -> None:
             title="List container replicas", read_only_hint=True, open_world_hint=True
         )
     )
-    async def rucio_list_container_replicas(
+    @offload
+    def rucio_list_container_replicas(
         did: str,
         deep: bool = False,
         limit: int = 50,
@@ -263,7 +266,8 @@ def register(mcp: MCPServer) -> None:
             title="List dataset replicas", read_only_hint=True, open_world_hint=True
         )
     )
-    async def rucio_list_dataset_replicas(
+    @offload
+    def rucio_list_dataset_replicas(
         did: str,
         deep: bool = False,
         limit: int = 50,

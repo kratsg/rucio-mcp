@@ -14,6 +14,7 @@ from rucio_mcp.tools._helpers import (
     error_result,
     format_list,
     get_rucio_client,
+    offload,
     paginate_iter,
     parse_did,
 )
@@ -60,7 +61,8 @@ def register(mcp: MCPServer) -> None:
             title="List dataset locks", read_only_hint=True, open_world_hint=True
         )
     )
-    async def rucio_get_dataset_locks(
+    @offload
+    def rucio_get_dataset_locks(
         did: str,
         limit: int = 100,
         offset: int = 0,
@@ -125,7 +127,8 @@ def register(mcp: MCPServer) -> None:
             open_world_hint=True,
         )
     )
-    async def rucio_get_dataset_locks_by_rse(
+    @offload
+    def rucio_get_dataset_locks_by_rse(
         rse: str,
         limit: int = 100,
         offset: int = 0,

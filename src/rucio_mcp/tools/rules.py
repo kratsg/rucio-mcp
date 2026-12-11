@@ -17,6 +17,7 @@ from rucio_mcp.tools._helpers import (
     format_dict,
     format_list,
     get_rucio_client,
+    offload,
     paginate_iter,
     parse_did,
 )
@@ -164,7 +165,8 @@ def register(mcp: MCPServer, *, read_only: bool) -> None:
             open_world_hint=True,
         )
     )
-    async def rucio_list_did_rules(
+    @offload
+    def rucio_list_did_rules(
         did: str,
         limit: int = 100,
         offset: int = 0,
@@ -227,7 +229,8 @@ def register(mcp: MCPServer, *, read_only: bool) -> None:
             open_world_hint=True,
         )
     )
-    async def rucio_get_replication_rule(
+    @offload
+    def rucio_get_replication_rule(
         rule_id: str,
         *,
         ctx: Context[Any, Any],
@@ -296,7 +299,8 @@ def register(mcp: MCPServer, *, read_only: bool) -> None:
             open_world_hint=True,
         )
     )
-    async def rucio_list_rule_history(
+    @offload
+    def rucio_list_rule_history(
         did: str,
         limit: int = 50,
         offset: int = 0,
@@ -353,7 +357,8 @@ def register(mcp: MCPServer, *, read_only: bool) -> None:
             title="List replication rules", read_only_hint=True, open_world_hint=True
         )
     )
-    async def rucio_list_replication_rules(
+    @offload
+    def rucio_list_replication_rules(
         scope: str = "",
         account: str = "",
         limit: int = 50,
@@ -435,7 +440,8 @@ def register(mcp: MCPServer, *, read_only: bool) -> None:
             read_only_hint=False,
         )
     )
-    async def rucio_add_rule(
+    @offload
+    def rucio_add_rule(
         dids: str,
         copies: int,
         rse_expression: str,
@@ -554,7 +560,8 @@ def register(mcp: MCPServer, *, read_only: bool) -> None:
             destructive_hint=True,
         )
     )
-    async def rucio_delete_rule(
+    @offload
+    def rucio_delete_rule(
         rule_id: str,
         purge_replicas: bool = False,
         *,
@@ -596,7 +603,8 @@ def register(mcp: MCPServer, *, read_only: bool) -> None:
             read_only_hint=False,
         )
     )
-    async def rucio_update_rule(
+    @offload
+    def rucio_update_rule(
         rule_id: str,
         lifetime: int = 0,
         locked: bool | None = None,
@@ -661,7 +669,8 @@ def register(mcp: MCPServer, *, read_only: bool) -> None:
             read_only_hint=False,
         )
     )
-    async def rucio_reduce_rule(
+    @offload
+    def rucio_reduce_rule(
         rule_id: str,
         copies: int,
         exclude_expression: str = "",
@@ -715,7 +724,8 @@ def register(mcp: MCPServer, *, read_only: bool) -> None:
             read_only_hint=False,
         )
     )
-    async def rucio_move_rule(
+    @offload
+    def rucio_move_rule(
         rule_id: str,
         rse_expression: str,
         *,
@@ -764,7 +774,8 @@ def register(mcp: MCPServer, *, read_only: bool) -> None:
             read_only_hint=False,
         )
     )
-    async def rucio_approve_rule(
+    @offload
+    def rucio_approve_rule(
         rule_id: str,
         *,
         ctx: Context[Any, Any],
@@ -803,7 +814,8 @@ def register(mcp: MCPServer, *, read_only: bool) -> None:
             read_only_hint=False,
         )
     )
-    async def rucio_deny_rule(
+    @offload
+    def rucio_deny_rule(
         rule_id: str,
         reason: str = "",
         *,

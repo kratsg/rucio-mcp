@@ -15,6 +15,7 @@ from rucio_mcp.tools._helpers import (
     format_dict,
     format_list,
     get_rucio_client,
+    offload,
     paginate_iter,
     parse_did,
 )
@@ -108,7 +109,8 @@ def register(mcp: MCPServer) -> None:
             title="Search DIDs", read_only_hint=True, open_world_hint=True
         )
     )
-    async def rucio_list_dids(
+    @offload
+    def rucio_list_dids(
         did_pattern: str,
         did_type: str = "collection",
         recursive: bool = False,
@@ -198,7 +200,8 @@ def register(mcp: MCPServer) -> None:
             title="Get DID details", read_only_hint=True, open_world_hint=True
         )
     )
-    async def rucio_get_did(
+    @offload
+    def rucio_get_did(
         did: str,
         *,
         ctx: Context[Any, Any],
@@ -262,7 +265,8 @@ def register(mcp: MCPServer) -> None:
             title="List DID contents", read_only_hint=True, open_world_hint=True
         )
     )
-    async def rucio_list_content(
+    @offload
+    def rucio_list_content(
         did: str,
         limit: int = 50,
         offset: int = 0,
@@ -316,7 +320,8 @@ def register(mcp: MCPServer) -> None:
             title="List files in a DID", read_only_hint=True, open_world_hint=True
         )
     )
-    async def rucio_list_files(
+    @offload
+    def rucio_list_files(
         did: str,
         long: bool = False,
         limit: int = 100,
@@ -388,7 +393,8 @@ def register(mcp: MCPServer) -> None:
             title="Get DID metadata", read_only_hint=True, open_world_hint=True
         )
     )
-    async def rucio_get_metadata(
+    @offload
+    def rucio_get_metadata(
         did: str,
         plugin: str = "DID_COLUMN",
         *,
@@ -426,7 +432,8 @@ def register(mcp: MCPServer) -> None:
             title="List parent DIDs", read_only_hint=True, open_world_hint=True
         )
     )
-    async def rucio_list_parent_dids(
+    @offload
+    def rucio_list_parent_dids(
         did: str,
         limit: int = 50,
         offset: int = 0,

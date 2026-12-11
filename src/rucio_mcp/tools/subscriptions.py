@@ -14,6 +14,7 @@ from rucio_mcp.tools._helpers import (
     classify_error,
     format_list,
     get_rucio_client,
+    offload,
     paginate_iter,
 )
 
@@ -62,7 +63,8 @@ def register(mcp: MCPServer) -> None:
             title="List subscriptions", read_only_hint=True, open_world_hint=True
         )
     )
-    async def rucio_list_subscriptions(
+    @offload
+    def rucio_list_subscriptions(
         name: str = "",
         account: str = "",
         limit: int = 100,
@@ -132,7 +134,8 @@ def register(mcp: MCPServer) -> None:
             title="List subscription rules", read_only_hint=True, open_world_hint=True
         )
     )
-    async def rucio_list_subscription_rules(
+    @offload
+    def rucio_list_subscription_rules(
         account: str,
         name: str,
         limit: int = 100,
