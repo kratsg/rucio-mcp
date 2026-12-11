@@ -2,14 +2,73 @@
 
 from __future__ import annotations
 
+import functools
 import itertools
-from typing import Any
+from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar
 
+from anyio import CapacityLimiter, to_thread
 from mcp.types import CallToolResult, TextContent
 from rucio.common.exception import RucioException
 from rucio.common.utils import extract_scope
 
 from rucio_mcp.metrics import TOOL_ERRORS, current_tool_labels
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
+P = ParamSpec("P")
+T = TypeVar("T")
+
+DEFAULT_MAX_CONCURRENCY = 16
+
+
+class _ToolLimiter:
+    """Hand out the shared :class:`CapacityLimiter` bounding threaded tool calls.
+
+    anyio limiters can only be built inside a running event loop, so the
+    limiter is created lazily by the first tool call rather than at import time.
+    """
+
+    def __init__(self) -> None:
+        self._max_concurrency = DEFAULT_MAX_CONCURRENCY
+        self._limiter: CapacityLimiter | None = None
+
+    def configure(self, max_concurrency: int) -> None:
+        self._max_concurrency = max_concurrency
+        self._limiter = None
+
+    def get(self) -> CapacityLimiter:
+        if self._limiter is None:
+            self._limiter = CapacityLimiter(self._max_concurrency)
+        return self._limiter
+
+
+_tool_limiter = _ToolLimiter()
+
+
+def set_max_concurrency(max_concurrency: int) -> None:
+    """Bound how many tool calls may run rucio I/O in worker threads at once."""
+    _tool_limiter.configure(max_concurrency)
+
+
+def offload(func: Callable[P, T]) -> Callable[P, Awaitable[T]]:
+    """Turn a blocking tool function into an async one that runs in a worker thread.
+
+    The synchronous ``rucio.client.Client`` (and client construction, which may
+    authenticate) performs network I/O; running it on the event loop would let
+    one slow call stall every other session. The whole tool body, including
+    iterator consumption and pagination, runs in a thread bounded by
+    :func:`set_max_concurrency` so a client fan-out cannot swamp the Rucio
+    servers either. Exceptions propagate unchanged.
+    """
+
+    @functools.wraps(func)
+    async def wrapper(*args: P.args, **kwargs: P.kwargs) -> T:
+        return await to_thread.run_sync(
+            functools.partial(func, *args, **kwargs), limiter=_tool_limiter.get()
+        )
+
+    return wrapper
 
 
 def parse_did(did: str) -> tuple[str, str]:

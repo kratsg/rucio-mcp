@@ -14,6 +14,7 @@ from rucio_mcp.tools._helpers import (
     error_result,
     format_list,
     get_rucio_client,
+    offload,
     paginate_iter,
 )
 
@@ -88,7 +89,8 @@ def register(mcp: MCPServer) -> None:
             title="List transfer requests", read_only_hint=True, open_world_hint=True
         )
     )
-    async def rucio_list_requests(
+    @offload
+    def rucio_list_requests(
         src_rse: str,
         dst_rse: str,
         request_states: str,
@@ -160,7 +162,8 @@ def register(mcp: MCPServer) -> None:
             open_world_hint=True,
         )
     )
-    async def rucio_list_requests_history(
+    @offload
+    def rucio_list_requests_history(
         src_rse: str,
         dst_rse: str,
         request_states: str,

@@ -29,6 +29,7 @@ classifiers = [
 ]
 dynamic = ["version"]
 dependencies = [
+  "anyio>=4",
   "httpx2>=2.0.0",
   "mcp>=2.0.0,<3",
   "prometheus-client>=0.20",

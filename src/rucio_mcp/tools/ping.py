@@ -17,6 +17,7 @@ from rucio_mcp.tools._helpers import (
     error_result,
     format_dict,
     get_rucio_client,
+    offload,
 )
 
 
@@ -56,7 +57,8 @@ def register(mcp: MCPServer, *, transport: str = "stdio") -> None:
             title="Ping Rucio server", read_only_hint=True, open_world_hint=True
         )
     )
-    async def rucio_ping(
+    @offload
+    def rucio_ping(
         *, ctx: Context[Any, Any]
     ) -> Annotated[CallToolResult, RucioPingResult]:
         """Ping the Rucio server and return its version.
@@ -86,7 +88,8 @@ def register(mcp: MCPServer, *, transport: str = "stdio") -> None:
             open_world_hint=True,
         )
     )
-    async def rucio_whoami(
+    @offload
+    def rucio_whoami(
         *, ctx: Context[Any, Any]
     ) -> Annotated[CallToolResult, RucioWhoamiResult]:
         """Return information about the currently authenticated Rucio account.
@@ -127,7 +130,8 @@ def register(mcp: MCPServer, *, transport: str = "stdio") -> None:
                 open_world_hint=True,
             )
         )
-        async def rucio_token_info(
+        @offload
+        def rucio_token_info(
             *, ctx: Context[Any, Any]
         ) -> Annotated[CallToolResult, RucioTokenInfoResult]:
             """Show expiry and claims of the current OIDC session token.
