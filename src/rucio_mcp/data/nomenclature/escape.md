@@ -52,7 +52,7 @@ Use `rucio_list_rses` for the current list.
 
 - Start with `rucio_list_scopes` to see which scopes exist.
 - Then `rucio_list_dids` with a scope-qualified pattern, e.g. `ATLAS_LAPP_SP:*`
-  or `ATLAS_OD_EDU:data*`. Scope names are case-sensitive and uppercase.
+  or `ATLAS_OD_EDU:data*`.
 - The Rucio account name is the same as the IAM account name.
 
 ## Sources
