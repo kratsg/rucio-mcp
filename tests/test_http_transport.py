@@ -646,6 +646,44 @@ class TestSiteLabelOnHTTPMetrics:
         assert after - before == 1.0
 
 
+class TestPrometheusMiddlewareASGI:
+    """The pure-ASGI PrometheusMiddleware records duration and clears in-progress."""
+
+    def test_processing_time_histogram_records_request(
+        self, http_client: TestClient
+    ) -> None:
+        labels = {"method": "GET", "path_template": "/", "site": ""}
+        before = (
+            REGISTRY.get_sample_value(
+                "starlette_requests_processing_time_seconds_count", labels
+            )
+            or 0.0
+        )
+        http_client.get("/")
+        after = (
+            REGISTRY.get_sample_value(
+                "starlette_requests_processing_time_seconds_count", labels
+            )
+            or 0.0
+        )
+        assert after - before == 1.0
+
+    def test_in_progress_gauge_returns_to_baseline(
+        self, http_client: TestClient
+    ) -> None:
+        labels = {"method": "GET", "path_template": "/", "site": ""}
+        before = (
+            REGISTRY.get_sample_value("starlette_requests_in_progress", labels) or 0.0
+        )
+        http_client.get("/")
+        # Gauge is incremented on entry and decremented in the finally block, so a
+        # completed request must leave it unchanged.
+        after = (
+            REGISTRY.get_sample_value("starlette_requests_in_progress", labels) or 0.0
+        )
+        assert after == before
+
+
 class TestNoCreatedSeries:
     def test_no_created_series_in_metrics_output(self) -> None:
         """Counters and histograms must not emit _created timestamp series."""
