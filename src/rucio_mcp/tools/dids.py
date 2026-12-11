@@ -151,7 +151,7 @@ def register(mcp: MCPServer) -> None:
                 did_type=did_type,
                 recursive=recursive,
             )
-            results, footer = paginate_iter(it, limit=limit, offset=offset)
+            results, banner, has_more = paginate_iter(it, limit=limit, offset=offset)
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
 
@@ -188,10 +188,10 @@ def register(mcp: MCPServer) -> None:
             dids=did_names,
             offset=offset,
             limit=limit,
-            truncated=bool(footer),
+            truncated=has_more,
         )
         return CallToolResult(
-            content=[TextContent(type="text", text=lines + footer + hints)],
+            content=[TextContent(type="text", text=banner + lines + hints)],
             structured_content=payload.model_dump(mode="json"),
         )
 
@@ -291,7 +291,7 @@ def register(mcp: MCPServer) -> None:
         client = get_rucio_client(ctx)
         try:
             it = client.list_content(scope, name)
-            page, footer = paginate_iter(it, limit=limit, offset=offset)
+            page, banner, has_more = paginate_iter(it, limit=limit, offset=offset)
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
 
@@ -306,9 +306,9 @@ def register(mcp: MCPServer) -> None:
         hints = build_hints(
             ["Use `rucio_get_did <scope:name>` to inspect any child DID"]
         )
-        text = format_list(page, include_keys=_CONTENT_KEYS) + footer + hints
+        text = banner + format_list(page, include_keys=_CONTENT_KEYS) + hints
         payload = RucioListContentResult(
-            did=did, content=page, offset=offset, limit=limit, truncated=bool(footer)
+            did=did, content=page, offset=offset, limit=limit, truncated=has_more
         )
         return CallToolResult(
             content=[TextContent(type="text", text=text)],
@@ -345,7 +345,7 @@ def register(mcp: MCPServer) -> None:
         client = get_rucio_client(ctx)
         try:
             it = client.list_files(scope, name, long=long)
-            page, footer = paginate_iter(it, limit=limit, offset=offset)
+            page, banner, has_more = paginate_iter(it, limit=limit, offset=offset)
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
 
@@ -366,13 +366,13 @@ def register(mcp: MCPServer) -> None:
             [f"Use `rucio_list_replicas {did}` to find where files are stored"]
         )
         if long:
-            text = format_list(page) + footer + hints
+            text = banner + format_list(page) + hints
         else:
             text = (
-                "\n".join(
+                banner
+                + "\n".join(
                     f"- `{r['scope']}:{r['name']}`" for r in page if isinstance(r, dict)
                 )
-                + footer
                 + hints
             )
         payload = RucioListFilesResult(
@@ -381,7 +381,7 @@ def register(mcp: MCPServer) -> None:
             files=page,
             offset=offset,
             limit=limit,
-            truncated=bool(footer),
+            truncated=has_more,
         )
         return CallToolResult(
             content=[TextContent(type="text", text=text)],
@@ -457,7 +457,7 @@ def register(mcp: MCPServer) -> None:
         client = get_rucio_client(ctx)
         try:
             it = client.list_parent_dids(scope, name)
-            page, footer = paginate_iter(it, limit=limit, offset=offset)
+            page, banner, has_more = paginate_iter(it, limit=limit, offset=offset)
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
 
@@ -472,9 +472,9 @@ def register(mcp: MCPServer) -> None:
         hints = build_hints(
             ["Use `rucio_get_did <scope:name>` to inspect any parent DID"]
         )
-        text = format_list(page) + footer + hints
+        text = banner + format_list(page) + hints
         payload = RucioListParentDidsResult(
-            did=did, parents=page, offset=offset, limit=limit, truncated=bool(footer)
+            did=did, parents=page, offset=offset, limit=limit, truncated=has_more
         )
         return CallToolResult(
             content=[TextContent(type="text", text=text)],
