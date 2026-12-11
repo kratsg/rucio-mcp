@@ -65,6 +65,7 @@ PRESETS: dict[str, Preset] = {
         name="dune",
         description="DUNE (OIDC — stdio and HTTP mode)",
         config_resource="dune.cfg",
+        nomenclature_resource="nomenclature/dune.md",
         post_init_hint=textwrap.dedent("""\
             Next steps:
               export RUCIO_ACCOUNT=<your-dune-account>
