@@ -119,7 +119,7 @@ def register(mcp: MCPServer) -> None:
         try:
             rse_filter = rse_expression or None
             it = iter(client.list_rses(rse_expression=rse_filter))
-            results, footer = paginate_iter(it, limit=limit, offset=offset)
+            results, banner, has_more = paginate_iter(it, limit=limit, offset=offset)
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
 
@@ -148,10 +148,10 @@ def register(mcp: MCPServer) -> None:
             rses=rse_names,
             offset=offset,
             limit=limit,
-            truncated=bool(footer),
+            truncated=has_more,
         )
         return CallToolResult(
-            content=[TextContent(type="text", text=lines + footer + hints)],
+            content=[TextContent(type="text", text=banner + lines + hints)],
             structured_content=payload.model_dump(mode="json"),
         )
 
@@ -436,7 +436,7 @@ def register(mcp: MCPServer) -> None:
         client = get_rucio_client(ctx)
         try:
             it = client.list_transfer_limits()
-            results, footer = paginate_iter(it, limit=limit, offset=offset)
+            results, banner, has_more = paginate_iter(it, limit=limit, offset=offset)
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
 
@@ -451,9 +451,9 @@ def register(mcp: MCPServer) -> None:
             )
 
         hints = build_hints(["Use `rucio_list_rses` to look up RSE details"])
-        text = format_list(results) + footer + hints
+        text = banner + format_list(results) + hints
         payload = RucioListTransferLimitsResult(
-            limits=results, offset=offset, limit=limit, truncated=bool(footer)
+            limits=results, offset=offset, limit=limit, truncated=has_more
         )
         return CallToolResult(
             content=[TextContent(type="text", text=text)],

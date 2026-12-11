@@ -87,7 +87,7 @@ def register(mcp: MCPServer) -> None:
         client = get_rucio_client(ctx)
         try:
             it = client.get_dataset_locks(scope, name)
-            results, footer = paginate_iter(it, limit=limit, offset=offset)
+            results, banner, has_more = paginate_iter(it, limit=limit, offset=offset)
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
 
@@ -107,13 +107,13 @@ def register(mcp: MCPServer) -> None:
                 f"Use `rucio_list_dataset_replicas {did}` to check replica availability",
             ]
         )
-        text = format_list(results, include_keys=_LOCK_KEYS) + footer + hints
+        text = banner + format_list(results, include_keys=_LOCK_KEYS) + hints
         payload = RucioGetDatasetLocksResult(
             did=did,
             locks=[RucioLock(**r) for r in results],
             offset=offset,
             limit=limit,
-            truncated=bool(footer),
+            truncated=has_more,
         )
         return CallToolResult(
             content=[TextContent(type="text", text=text)],
@@ -148,7 +148,7 @@ def register(mcp: MCPServer) -> None:
         client = get_rucio_client(ctx)
         try:
             it = client.get_dataset_locks_by_rse(rse)
-            results, footer = paginate_iter(it, limit=limit, offset=offset)
+            results, banner, has_more = paginate_iter(it, limit=limit, offset=offset)
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
 
@@ -163,13 +163,13 @@ def register(mcp: MCPServer) -> None:
         hints = build_hints(
             [f"Use `rucio_get_rse_usage {rse}` to check storage capacity at this RSE"]
         )
-        text = format_list(results, include_keys=_LOCK_KEYS) + footer + hints
+        text = banner + format_list(results, include_keys=_LOCK_KEYS) + hints
         payload = RucioGetDatasetLocksByRseResult(
             rse=rse,
             locks=[RucioLock(**r) for r in results],
             offset=offset,
             limit=limit,
-            truncated=bool(footer),
+            truncated=has_more,
         )
         return CallToolResult(
             content=[TextContent(type="text", text=text)],

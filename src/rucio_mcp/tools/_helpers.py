@@ -127,14 +127,36 @@ def human_bytes(n: float | None) -> str:
     return f"{n:.2f} PB"  # unreachable but satisfies type checker
 
 
+def pagination_banner(shown: int, offset: int, has_more: bool) -> str:
+    """Build the first-line banner stating which results a page covers.
+
+    Leading with coverage (rather than trailing a footer) keeps agents from
+    mistaking a truncated page for the complete answer.
+
+    Args:
+        shown: Number of items on this page.
+        offset: Number of items skipped before this page.
+        has_more: Whether further results exist beyond this page.
+
+    Returns:
+        A one-line banner followed by a blank line.
+    """
+    if has_more:
+        coverage = f"more available; pass offset={offset + shown} for the next page"
+    else:
+        coverage = "all results"
+    return f"Showing {offset + 1}\u2013{offset + shown} ({coverage})\n\n"
+
+
 def paginate_iter(
     it: Any,
     limit: int,
     offset: int = 0,
-) -> tuple[list[Any], str]:
+) -> tuple[list[Any], str, bool]:
     """Consume an iterator up to ``offset + limit + 1`` items for pagination.
 
-    More efficient than materializing the full iterator.
+    More efficient than materializing the full iterator. The extra item lets
+    the banner state definitively whether more results exist.
 
     Args:
         it: An iterable to consume.
@@ -142,20 +164,14 @@ def paginate_iter(
         offset: Number of items to skip before collecting results.
 
     Returns:
-        A tuple of ``(page_items, footer_text)``.
+        A tuple of ``(page_items, banner_text, has_more)``.
     """
     # consume offset items first, then up to limit+1 to detect "more"
     consumed = list(itertools.islice(it, offset + limit + 1))
     window = consumed[offset : offset + limit + 1]
-    if len(window) <= limit:
-        return window, ""
+    has_more = len(window) > limit
     page = window[:limit]
-    shown = offset + limit
-    footer = (
-        f"\n\n---\nShowing {limit} results (offset={offset}). "
-        f"Pass `offset={shown}` to see more."
-    )
-    return page, footer
+    return page, pagination_banner(len(page), offset, has_more), has_more
 
 
 def build_hints(hints: list[str]) -> str:

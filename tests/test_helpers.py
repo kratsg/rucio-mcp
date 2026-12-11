@@ -10,7 +10,7 @@ from mcp.types import CallToolResult, TextContent
 from prometheus_client import REGISTRY
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
 from rucio_mcp.auth.factory import EnvBasedClientFactory
 from rucio_mcp.metrics import current_tool_labels
@@ -21,6 +21,7 @@ from rucio_mcp.tools._helpers import (
     format_dict,
     format_list,
     get_rucio_client,
+    paginate_iter,
 )
 
 
@@ -293,3 +294,48 @@ class TestClassifyErrorCounter:
             lambda: classify_error(exc),
         )
         assert delta == 1.0
+
+
+class TestPaginateIter:
+    def test_all_results_banner(self) -> None:
+        page, banner, has_more = paginate_iter(iter(range(12)), limit=50)
+        assert page == list(range(12))
+        assert banner == "Showing 1\u201312 (all results)\n\n"
+        assert has_more is False
+
+    def test_more_available_banner(self) -> None:
+        page, banner, has_more = paginate_iter(iter(range(51)), limit=50)
+        assert page == list(range(50))
+        assert banner == (
+            "Showing 1\u201350 (more available; pass offset=50 for the next page)\n\n"
+        )
+        assert has_more is True
+
+    def test_exactly_limit_items_is_all_results(self) -> None:
+        _, banner, has_more = paginate_iter(iter(range(50)), limit=50)
+        assert "all results" in banner
+        assert has_more is False
+
+    def test_offset_range(self) -> None:
+        page, banner, has_more = paginate_iter(iter(range(30)), limit=10, offset=10)
+        assert page == list(range(10, 20))
+        assert banner.startswith("Showing 11\u201320 (more available; pass offset=20")
+        assert has_more is True
+
+    def test_last_page_with_offset(self) -> None:
+        page, banner, has_more = paginate_iter(iter(range(25)), limit=10, offset=20)
+        assert page == list(range(20, 25))
+        assert banner == "Showing 21\u201325 (all results)\n\n"
+        assert has_more is False
+
+    def test_does_not_materialize_iterator(self) -> None:
+        consumed = 0
+
+        def _gen() -> Iterator[int]:
+            nonlocal consumed
+            for i in range(100_000):
+                consumed += 1
+                yield i
+
+        paginate_iter(_gen(), limit=2)
+        assert consumed == 3  # offset(0) + limit(2) + 1

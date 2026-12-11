@@ -95,17 +95,19 @@ def register(mcp: MCPServer) -> None:
             )
 
         sorted_scopes = sorted(scopes)
-        page, footer = paginate_iter(iter(sorted_scopes), limit=limit, offset=offset)
+        page, banner, has_more = paginate_iter(
+            iter(sorted_scopes), limit=limit, offset=offset
+        )
         hints = build_hints(
             ["Use `rucio_list_dids <scope>:*` to search for DIDs within a scope"]
         )
-        text = "\n".join(f"- {s}" for s in page) + footer + hints
+        text = banner + "\n".join(f"- {s}" for s in page) + hints
         payload = RucioListScopesResult(
             pattern=pattern,
             scopes=page,
             offset=offset,
             limit=limit,
-            truncated=bool(footer),
+            truncated=has_more,
         )
         return CallToolResult(
             content=[TextContent(type="text", text=text)],
@@ -164,18 +166,20 @@ def register(mcp: MCPServer) -> None:
             )
 
         sorted_scopes = sorted(scopes)
-        page, footer = paginate_iter(iter(sorted_scopes), limit=limit, offset=offset)
+        page, banner, has_more = paginate_iter(
+            iter(sorted_scopes), limit=limit, offset=offset
+        )
         hints = build_hints(
             ["Use `rucio_list_dids <scope>:*` to search for DIDs within a scope"]
         )
-        text = "\n".join(f"- {s}" for s in page) + footer + hints
+        text = banner + "\n".join(f"- {s}" for s in page) + hints
         payload = RucioListScopesForAccountResult(
             account=effective_account,
             pattern=pattern,
             scopes=page,
             offset=offset,
             limit=limit,
-            truncated=bool(footer),
+            truncated=has_more,
         )
         return CallToolResult(
             content=[TextContent(type="text", text=text)],
