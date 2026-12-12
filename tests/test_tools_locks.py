@@ -116,6 +116,8 @@ class TestRucioGetDatasetLocks:
             "offset": 0,
             "limit": 100,
             "truncated": False,
+            "next_offset": None,
+            "hints": [],
         }
 
     async def test_error_on_exception(

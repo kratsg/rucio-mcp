@@ -9,6 +9,7 @@ from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import BaseModel
 
 from rucio_mcp.tools._helpers import (
+    PagedResult,
     build_hints,
     classify_error,
     error_result,
@@ -33,24 +34,18 @@ class RucioLock(BaseModel):
     rule_id: str | None = None
 
 
-class RucioGetDatasetLocksResult(BaseModel):
+class RucioGetDatasetLocksResult(PagedResult):
     """Structured result of ``rucio_get_dataset_locks``."""
 
     did: str
     locks: list[RucioLock]
-    offset: int
-    limit: int
-    truncated: bool
 
 
-class RucioGetDatasetLocksByRseResult(BaseModel):
+class RucioGetDatasetLocksByRseResult(PagedResult):
     """Structured result of ``rucio_get_dataset_locks_by_rse``."""
 
     rse: str
     locks: list[RucioLock]
-    offset: int
-    limit: int
-    truncated: bool
 
 
 def register(mcp: MCPServer) -> None:
@@ -101,14 +96,15 @@ def register(mcp: MCPServer) -> None:
                 ).model_dump(mode="json"),
             )
 
-        hints = build_hints(
-            [
-                f"Use `rucio_list_did_rules {did}` to see the rules that created these locks",
-                f"Use `rucio_list_dataset_replicas {did}` to check replica availability",
-            ]
+        hints = [
+            f"Use `rucio_list_did_rules {did}` to see the rules that created these locks",
+            f"Use `rucio_list_dataset_replicas {did}` to check replica availability",
+        ]
+        text = (
+            banner + format_list(results, include_keys=_LOCK_KEYS) + build_hints(hints)
         )
-        text = banner + format_list(results, include_keys=_LOCK_KEYS) + hints
         payload = RucioGetDatasetLocksResult(
+            hints=hints,
             did=did,
             locks=[RucioLock(**r) for r in results],
             offset=offset,
@@ -160,11 +156,14 @@ def register(mcp: MCPServer) -> None:
                 ).model_dump(mode="json"),
             )
 
-        hints = build_hints(
-            [f"Use `rucio_get_rse_usage {rse}` to check storage capacity at this RSE"]
+        hints = [
+            f"Use `rucio_get_rse_usage {rse}` to check storage capacity at this RSE"
+        ]
+        text = (
+            banner + format_list(results, include_keys=_LOCK_KEYS) + build_hints(hints)
         )
-        text = banner + format_list(results, include_keys=_LOCK_KEYS) + hints
         payload = RucioGetDatasetLocksByRseResult(
+            hints=hints,
             rse=rse,
             locks=[RucioLock(**r) for r in results],
             offset=offset,

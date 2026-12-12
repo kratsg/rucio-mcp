@@ -6,9 +6,10 @@ from typing import Annotated, Any
 
 from mcp.server.mcpserver import Context, MCPServer  # noqa: TC002
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
-from pydantic import BaseModel
 
 from rucio_mcp.tools._helpers import (
+    HintedResult,
+    PagedResult,
     build_hints,
     classify_error,
     format_dict,
@@ -22,52 +23,49 @@ _RSE_USAGE_KEYS = ["source", "used", "free", "total", "files"]
 _RSE_USAGE_BYTE_KEYS = frozenset({"used", "free", "total"})
 
 
-class RucioListRsesResult(BaseModel):
+class RucioListRsesResult(PagedResult):
     """Structured result of ``rucio_list_rses``."""
 
     rse_expression: str
     rses: list[str]
-    offset: int
-    limit: int
-    truncated: bool
 
 
-class RucioListRseAttributesResult(BaseModel):
+class RucioListRseAttributesResult(HintedResult):
     """Structured result of ``rucio_list_rse_attributes``."""
 
     rse: str
     attributes: dict[str, Any]
 
 
-class RucioGetRseUsageResult(BaseModel):
+class RucioGetRseUsageResult(HintedResult):
     """Structured result of ``rucio_get_rse_usage``."""
 
     rse: str
     usage: list[dict[str, Any]]
 
 
-class RucioGetRseResult(BaseModel):
+class RucioGetRseResult(HintedResult):
     """Structured result of ``rucio_get_rse``."""
 
     rse: str
     details: dict[str, Any]
 
 
-class RucioGetRseLimitsResult(BaseModel):
+class RucioGetRseLimitsResult(HintedResult):
     """Structured result of ``rucio_get_rse_limits``."""
 
     rse: str
     limits: dict[str, Any]
 
 
-class RucioGetRseProtocolsResult(BaseModel):
+class RucioGetRseProtocolsResult(HintedResult):
     """Structured result of ``rucio_get_rse_protocols``."""
 
     rse: str
     protocols: list[dict[str, Any]]
 
 
-class RucioGetDistanceResult(BaseModel):
+class RucioGetDistanceResult(HintedResult):
     """Structured result of ``rucio_get_distance``."""
 
     source: str
@@ -75,13 +73,10 @@ class RucioGetDistanceResult(BaseModel):
     distances: list[dict[str, Any]]
 
 
-class RucioListTransferLimitsResult(BaseModel):
+class RucioListTransferLimitsResult(PagedResult):
     """Structured result of ``rucio_list_transfer_limits``."""
 
     limits: list[dict[str, Any]]
-    offset: int
-    limit: int
-    truncated: bool
 
 
 def register(mcp: MCPServer) -> None:
@@ -137,13 +132,12 @@ def register(mcp: MCPServer) -> None:
 
         rse_names = [r["rse"] for r in results if isinstance(r, dict)]
         lines = "\n".join(f"- `{name}`" for name in rse_names)
-        hints = build_hints(
-            [
-                "Use `rucio_list_rse_attributes <rse>` to see RSE properties (type, tier, country)",
-                "Use `rucio_get_rse_usage <rse>` to check storage capacity",
-            ]
-        )
+        hints = [
+            "Use `rucio_list_rse_attributes <rse>` to see RSE properties (type, tier, country)",
+            "Use `rucio_get_rse_usage <rse>` to check storage capacity",
+        ]
         payload = RucioListRsesResult(
+            hints=hints,
             rse_expression=rse_expression,
             rses=rse_names,
             offset=offset,
@@ -151,7 +145,9 @@ def register(mcp: MCPServer) -> None:
             truncated=has_more,
         )
         return CallToolResult(
-            content=[TextContent(type="text", text=banner + lines + hints)],
+            content=[
+                TextContent(type="text", text=banner + lines + build_hints(hints))
+            ],
             structured_content=payload.model_dump(mode="json"),
         )
 
@@ -180,12 +176,12 @@ def register(mcp: MCPServer) -> None:
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
 
-        hints = build_hints(
-            [f"Use `rucio_get_rse_usage {rse}` to check storage capacity"]
-        )
-        payload = RucioListRseAttributesResult(rse=rse, attributes=result)
+        hints = [f"Use `rucio_get_rse_usage {rse}` to check storage capacity"]
+        payload = RucioListRseAttributesResult(hints=hints, rse=rse, attributes=result)
         return CallToolResult(
-            content=[TextContent(type="text", text=format_dict(result) + hints)],
+            content=[
+                TextContent(type="text", text=format_dict(result) + build_hints(hints))
+            ],
             structured_content=payload.model_dump(mode="json"),
         )
 
@@ -211,18 +207,13 @@ def register(mcp: MCPServer) -> None:
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
 
-        hints = build_hints(
-            [
-                f"Use `rucio_list_rse_attributes {rse}` to see RSE properties (type, tier, country)"
-            ]
-        )
-        text = (
-            format_list(
-                results, include_keys=_RSE_USAGE_KEYS, byte_keys=_RSE_USAGE_BYTE_KEYS
-            )
-            + hints
-        )
-        payload = RucioGetRseUsageResult(rse=rse, usage=results)
+        hints = [
+            f"Use `rucio_list_rse_attributes {rse}` to see RSE properties (type, tier, country)"
+        ]
+        text = format_list(
+            results, include_keys=_RSE_USAGE_KEYS, byte_keys=_RSE_USAGE_BYTE_KEYS
+        ) + build_hints(hints)
+        payload = RucioGetRseUsageResult(hints=hints, rse=rse, usage=results)
         return CallToolResult(
             content=[TextContent(type="text", text=text)],
             structured_content=payload.model_dump(mode="json"),
@@ -253,15 +244,15 @@ def register(mcp: MCPServer) -> None:
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
 
-        hints = build_hints(
-            [
-                f"Use `rucio_list_rse_attributes {rse}` to see RSE properties (type, tier, country)",
-                f"Use `rucio_get_rse_usage {rse}` to check storage capacity",
-            ]
-        )
-        payload = RucioGetRseResult(rse=rse, details=result)
+        hints = [
+            f"Use `rucio_list_rse_attributes {rse}` to see RSE properties (type, tier, country)",
+            f"Use `rucio_get_rse_usage {rse}` to check storage capacity",
+        ]
+        payload = RucioGetRseResult(hints=hints, rse=rse, details=result)
         return CallToolResult(
-            content=[TextContent(type="text", text=format_dict(result) + hints)],
+            content=[
+                TextContent(type="text", text=format_dict(result) + build_hints(hints))
+            ],
             structured_content=payload.model_dump(mode="json"),
         )
 
@@ -302,12 +293,12 @@ def register(mcp: MCPServer) -> None:
                 ).model_dump(mode="json"),
             )
 
-        hints = build_hints(
-            [f"Use `rucio_get_rse_usage {rse}` to check current space consumption"]
-        )
-        payload = RucioGetRseLimitsResult(rse=rse, limits=result)
+        hints = [f"Use `rucio_get_rse_usage {rse}` to check current space consumption"]
+        payload = RucioGetRseLimitsResult(hints=hints, rse=rse, limits=result)
         return CallToolResult(
-            content=[TextContent(type="text", text=format_dict(result) + hints)],
+            content=[
+                TextContent(type="text", text=format_dict(result) + build_hints(hints))
+            ],
             structured_content=payload.model_dump(mode="json"),
         )
 
@@ -338,22 +329,20 @@ def register(mcp: MCPServer) -> None:
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
 
-        hints = build_hints(
-            [f"Use `rucio_list_rse_attributes {rse}` to see RSE properties"]
-        )
+        hints = [f"Use `rucio_list_rse_attributes {rse}` to see RSE properties"]
         # Different rucio-clients versions return either a dict wrapping a
         # "protocols" list, or a bare list of protocol dicts -- normalize
         # both shapes into a flat list for structured_content.
         if isinstance(result, dict):
-            text = format_dict(result) + hints
+            text = format_dict(result) + build_hints(hints)
             protocols = result.get("protocols", [])
         elif isinstance(result, list):
-            text = format_list(result) + hints
+            text = format_list(result) + build_hints(hints)
             protocols = result
         else:
-            text = str(result) + hints
+            text = str(result) + build_hints(hints)
             protocols = []
-        payload = RucioGetRseProtocolsResult(rse=rse, protocols=protocols)
+        payload = RucioGetRseProtocolsResult(hints=hints, rse=rse, protocols=protocols)
         return CallToolResult(
             content=[TextContent(type="text", text=text)],
             structured_content=payload.model_dump(mode="json"),
@@ -401,12 +390,14 @@ def register(mcp: MCPServer) -> None:
                 ).model_dump(mode="json"),
             )
 
-        hints = build_hints(["Use `rucio_list_rses` to find valid RSE names"])
+        hints = ["Use `rucio_list_rses` to find valid RSE names"]
         payload = RucioGetDistanceResult(
-            source=source, destination=destination, distances=results
+            hints=hints, source=source, destination=destination, distances=results
         )
         return CallToolResult(
-            content=[TextContent(type="text", text=format_list(results) + hints)],
+            content=[
+                TextContent(type="text", text=format_list(results) + build_hints(hints))
+            ],
             structured_content=payload.model_dump(mode="json"),
         )
 
@@ -450,10 +441,10 @@ def register(mcp: MCPServer) -> None:
                 ).model_dump(mode="json"),
             )
 
-        hints = build_hints(["Use `rucio_list_rses` to look up RSE details"])
-        text = banner + format_list(results) + hints
+        hints = ["Use `rucio_list_rses` to look up RSE details"]
+        text = banner + format_list(results) + build_hints(hints)
         payload = RucioListTransferLimitsResult(
-            limits=results, offset=offset, limit=limit, truncated=has_more
+            hints=hints, limits=results, offset=offset, limit=limit, truncated=has_more
         )
         return CallToolResult(
             content=[TextContent(type="text", text=text)],

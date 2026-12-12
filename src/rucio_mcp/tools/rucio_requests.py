@@ -6,9 +6,9 @@ from typing import Annotated, Any
 
 from mcp.server.mcpserver import Context, MCPServer  # noqa: TC002
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
-from pydantic import BaseModel
 
 from rucio_mcp.tools._helpers import (
+    PagedResult,
     build_hints,
     classify_error,
     error_result,
@@ -60,26 +60,20 @@ def _parse_states(request_states: str) -> str:
     return ",".join(codes)
 
 
-class RucioListRequestsResult(BaseModel):
+class RucioListRequestsResult(PagedResult):
     """Structured result of ``rucio_list_requests``."""
 
     src_rse: str
     dst_rse: str
     requests: list[dict[str, Any]]
-    offset: int
-    limit: int
-    truncated: bool
 
 
-class RucioListRequestsHistoryResult(BaseModel):
+class RucioListRequestsHistoryResult(PagedResult):
     """Structured result of ``rucio_list_requests_history``."""
 
     src_rse: str
     dst_rse: str
     requests: list[dict[str, Any]]
-    offset: int
-    limit: int
-    truncated: bool
 
 
 def register(mcp: MCPServer) -> None:
@@ -137,13 +131,12 @@ def register(mcp: MCPServer) -> None:
                 ).model_dump(mode="json"),
             )
 
-        hints = build_hints(
-            [
-                f"Use `rucio_list_requests_history {src_rse} {dst_rse} DONE` to see completed transfers"
-            ]
-        )
-        text = banner + format_list(results) + hints
+        hints = [
+            f"Use `rucio_list_requests_history {src_rse} {dst_rse} DONE` to see completed transfers"
+        ]
+        text = banner + format_list(results) + build_hints(hints)
         payload = RucioListRequestsResult(
+            hints=hints,
             src_rse=src_rse,
             dst_rse=dst_rse,
             requests=results,
@@ -218,13 +211,12 @@ def register(mcp: MCPServer) -> None:
                 ).model_dump(mode="json"),
             )
 
-        hints = build_hints(
-            [
-                f"Use `rucio_list_requests {src_rse} {dst_rse} SUBMITTED` to see current transfers"
-            ]
-        )
-        text = banner + format_list(results) + hints
+        hints = [
+            f"Use `rucio_list_requests {src_rse} {dst_rse} SUBMITTED` to see current transfers"
+        ]
+        text = banner + format_list(results) + build_hints(hints)
         payload = RucioListRequestsHistoryResult(
+            hints=hints,
             src_rse=src_rse,
             dst_rse=dst_rse,
             requests=results,

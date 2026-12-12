@@ -6,9 +6,10 @@ from typing import Annotated, Any
 
 from mcp.server.mcpserver import Context, MCPServer  # noqa: TC002
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
-from pydantic import BaseModel
 
 from rucio_mcp.tools._helpers import (
+    HintedResult,
+    PagedResult,
     build_hints,
     classify_error,
     error_result,
@@ -50,19 +51,16 @@ _RULE_STATE_LETTERS = {
 _RULE_STATE_NAMES = {letter: name for name, letter in _RULE_STATE_LETTERS.items()}
 
 
-class RucioGetLocalAccountUsageResult(BaseModel):
+class RucioGetLocalAccountUsageResult(PagedResult):
     """Structured result of ``rucio_get_local_account_usage``."""
 
     account: str
     rse: str
     hide_zero: bool
     usage: list[dict[str, Any]]
-    offset: int
-    limit: int
-    truncated: bool
 
 
-class RucioGetLocalAccountLimitsResult(BaseModel):
+class RucioGetLocalAccountLimitsResult(HintedResult):
     """Structured result of ``rucio_get_local_account_limits``."""
 
     account: str
@@ -70,18 +68,15 @@ class RucioGetLocalAccountLimitsResult(BaseModel):
     limits: dict[str, Any]
 
 
-class RucioListAccountsResult(BaseModel):
+class RucioListAccountsResult(PagedResult):
     """Structured result of ``rucio_list_accounts``."""
 
     account_type: str
     identity: str
     accounts: list[dict[str, Any]]
-    offset: int
-    limit: int
-    truncated: bool
 
 
-class RucioGetAccountResult(BaseModel):
+class RucioGetAccountResult(HintedResult):
     """Structured result of ``rucio_get_account``."""
 
     account: str | None = None
@@ -91,15 +86,12 @@ class RucioGetAccountResult(BaseModel):
     created_at: str | None = None
 
 
-class RucioListAccountRulesResult(BaseModel):
+class RucioListAccountRulesResult(PagedResult):
     """Structured result of ``rucio_list_account_rules``."""
 
     account: str
     state: str
     rules: list[dict[str, Any]]
-    offset: int
-    limit: int
-    truncated: bool
 
 
 def register(mcp: MCPServer) -> None:
@@ -172,15 +164,16 @@ def register(mcp: MCPServer) -> None:
         page, banner, has_more = paginate_iter(
             iter(results), limit=limit, offset=offset
         )
-        hints = build_hints(
-            ["Use `rucio_get_local_account_limits` to see your full quota allocations"]
-        )
+        hints = [
+            "Use `rucio_get_local_account_limits` to see your full quota allocations"
+        ]
         text = (
             banner
             + format_list(page, include_keys=_USAGE_KEYS, byte_keys=_USAGE_BYTE_KEYS)
-            + hints
+            + build_hints(hints)
         )
         payload = RucioGetLocalAccountUsageResult(
+            hints=hints,
             account=effective_account,
             rse=rse,
             hide_zero=hide_zero,
@@ -240,12 +233,15 @@ def register(mcp: MCPServer) -> None:
             else:
                 rendered[k] = v
 
-        hints = build_hints(
-            ["Use `rucio_get_local_account_usage` to see actual storage consumption"]
-        )
-        text = format_dict(rendered, byte_keys=frozenset()) + hints
+        hints = [
+            "Use `rucio_get_local_account_usage` to see actual storage consumption"
+        ]
+        text = format_dict(rendered, byte_keys=frozenset()) + build_hints(hints)
         payload = RucioGetLocalAccountLimitsResult(
-            account=effective_account, rse_expression=rse_expression, limits=result
+            hints=hints,
+            account=effective_account,
+            rse_expression=rse_expression,
+            limits=result,
         )
         return CallToolResult(
             content=[TextContent(type="text", text=text)],
@@ -298,11 +294,12 @@ def register(mcp: MCPServer) -> None:
                 ).model_dump(mode="json"),
             )
 
-        hints = build_hints(
-            ["Use `rucio_get_account <account>` to see details for a specific account"]
-        )
-        text = banner + format_list(results) + hints
+        hints = [
+            "Use `rucio_get_account <account>` to see details for a specific account"
+        ]
+        text = banner + format_list(results) + build_hints(hints)
         payload = RucioListAccountsResult(
+            hints=hints,
             account_type=account_type,
             identity=identity,
             accounts=results,
@@ -340,13 +337,12 @@ def register(mcp: MCPServer) -> None:
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
 
-        hints = build_hints(
-            [
-                f"Use `rucio_get_local_account_usage {effective_account}` to see storage consumption",
-                f"Use `rucio_list_account_rules {effective_account}` to see replication rules",
-            ]
-        )
+        hints = [
+            f"Use `rucio_get_local_account_usage {effective_account}` to see storage consumption",
+            f"Use `rucio_list_account_rules {effective_account}` to see replication rules",
+        ]
         payload = RucioGetAccountResult(
+            hints=hints,
             account=result.get("account"),
             type=result.get("type"),
             status=result.get("status"),
@@ -354,7 +350,9 @@ def register(mcp: MCPServer) -> None:
             created_at=result.get("created_at"),
         )
         return CallToolResult(
-            content=[TextContent(type="text", text=format_dict(result) + hints)],
+            content=[
+                TextContent(type="text", text=format_dict(result) + build_hints(hints))
+            ],
             structured_content=payload.model_dump(mode="json"),
         )
 
@@ -424,13 +422,16 @@ def register(mcp: MCPServer) -> None:
                 ).model_dump(mode="json"),
             )
 
-        hints = build_hints(
-            [
-                "Use `rucio_get_replication_rule <rule_id>` to see full details of a specific rule"
-            ]
+        hints = [
+            "Use `rucio_get_replication_rule <rule_id>` to see full details of a specific rule"
+        ]
+        text = (
+            banner
+            + format_list(results, include_keys=_ACCOUNT_RULE_KEYS)
+            + build_hints(hints)
         )
-        text = banner + format_list(results, include_keys=_ACCOUNT_RULE_KEYS) + hints
         payload = RucioListAccountRulesResult(
+            hints=hints,
             account=effective_account,
             state=state_name,
             rules=results,

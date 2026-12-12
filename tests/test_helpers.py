@@ -15,6 +15,8 @@ if TYPE_CHECKING:
 from rucio_mcp.auth.factory import EnvBasedClientFactory
 from rucio_mcp.metrics import current_tool_labels
 from rucio_mcp.tools._helpers import (
+    HintedResult,
+    PagedResult,
     check_write_allowed,
     classify_error,
     error_result,
@@ -339,3 +341,35 @@ class TestPaginateIter:
 
         paginate_iter(_gen(), limit=2)
         assert consumed == 3  # offset(0) + limit(2) + 1
+
+
+class _Hinted(HintedResult):
+    value: int
+
+
+class _Paged(PagedResult):
+    items: list[int]
+
+
+class TestHintedResult:
+    def test_hints_default_to_empty_list(self) -> None:
+        assert _Hinted(value=1).model_dump(mode="json") == {"value": 1, "hints": []}
+
+    def test_hints_are_serialized(self) -> None:
+        payload = _Hinted(value=1, hints=["Use `rucio_ping`"])
+        assert payload.model_dump(mode="json")["hints"] == ["Use `rucio_ping`"]
+
+
+class TestPagedResult:
+    def test_next_offset_is_offset_plus_limit_when_truncated(self) -> None:
+        payload = _Paged(items=[1, 2], offset=4, limit=2, truncated=True)
+        assert payload.next_offset == 6
+
+    def test_next_offset_is_none_when_not_truncated(self) -> None:
+        payload = _Paged(items=[1, 2], offset=4, limit=2, truncated=False)
+        assert payload.next_offset is None
+        assert payload.model_dump(mode="json")["next_offset"] is None
+
+    def test_paged_result_carries_hints(self) -> None:
+        payload = _Paged(items=[], offset=0, limit=2, truncated=False, hints=["x"])
+        assert payload.hints == ["x"]

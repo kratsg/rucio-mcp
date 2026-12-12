@@ -98,7 +98,10 @@ class TestRucioPing:
         fn = registered_tools["rucio_ping"]
         result = await fn(ctx=mock_ctx)
         assert "35.6.0" in tool_text(result)
-        assert result.structured_content == {"version": "35.6.0"}
+        assert result.structured_content == {
+            "version": "35.6.0",
+            "hints": ["Use `rucio_whoami` to check your authenticated account"],
+        }
 
     async def test_returns_error_on_exception(
         self,

@@ -613,6 +613,15 @@ class TestEveryToolDeclaresAnnotationsAndOutputSchema:
             assert tool.annotations.read_only_hint is not None, tool.name
             assert tool.output_schema is not None, tool.name
 
+    def test_every_output_schema_has_hints_and_paged_ones_next_offset(self) -> None:
+        mcp = _make_stdio_mcp(rule_settings=RuleSettings(enable_admin_tools=True))
+        for tool in mcp._tool_manager.list_tools():
+            assert tool.output_schema is not None, tool.name
+            properties = tool.output_schema["properties"]
+            assert "hints" in properties, tool.name
+            if "truncated" in properties:
+                assert "next_offset" in properties, tool.name
+
     def test_registers_forty_four_tools(self) -> None:
         """44 tools in stdio mode; rucio_token_info (HTTP-transport-only,
         see TestRucioTokenInfo in test_tools_ping.py) brings the fleet-wide

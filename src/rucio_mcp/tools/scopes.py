@@ -7,9 +7,9 @@ from typing import Annotated, Any
 
 from mcp.server.mcpserver import Context, MCPServer  # noqa: TC002
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
-from pydantic import BaseModel
 
 from rucio_mcp.tools._helpers import (
+    PagedResult,
     build_hints,
     classify_error,
     get_rucio_client,
@@ -18,25 +18,19 @@ from rucio_mcp.tools._helpers import (
 )
 
 
-class RucioListScopesResult(BaseModel):
+class RucioListScopesResult(PagedResult):
     """Structured result of ``rucio_list_scopes``."""
 
     pattern: str
     scopes: list[str]
-    offset: int
-    limit: int
-    truncated: bool
 
 
-class RucioListScopesForAccountResult(BaseModel):
+class RucioListScopesForAccountResult(PagedResult):
     """Structured result of ``rucio_list_scopes_for_account``."""
 
     account: str
     pattern: str
     scopes: list[str]
-    offset: int
-    limit: int
-    truncated: bool
 
 
 def register(mcp: MCPServer) -> None:
@@ -98,11 +92,10 @@ def register(mcp: MCPServer) -> None:
         page, banner, has_more = paginate_iter(
             iter(sorted_scopes), limit=limit, offset=offset
         )
-        hints = build_hints(
-            ["Use `rucio_list_dids <scope>:*` to search for DIDs within a scope"]
-        )
-        text = banner + "\n".join(f"- {s}" for s in page) + hints
+        hints = ["Use `rucio_list_dids <scope>:*` to search for DIDs within a scope"]
+        text = banner + "\n".join(f"- {s}" for s in page) + build_hints(hints)
         payload = RucioListScopesResult(
+            hints=hints,
             pattern=pattern,
             scopes=page,
             offset=offset,
@@ -169,11 +162,10 @@ def register(mcp: MCPServer) -> None:
         page, banner, has_more = paginate_iter(
             iter(sorted_scopes), limit=limit, offset=offset
         )
-        hints = build_hints(
-            ["Use `rucio_list_dids <scope>:*` to search for DIDs within a scope"]
-        )
-        text = banner + "\n".join(f"- {s}" for s in page) + hints
+        hints = ["Use `rucio_list_dids <scope>:*` to search for DIDs within a scope"]
+        text = banner + "\n".join(f"- {s}" for s in page) + build_hints(hints)
         payload = RucioListScopesForAccountResult(
+            hints=hints,
             account=effective_account,
             pattern=pattern,
             scopes=page,
