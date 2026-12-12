@@ -226,6 +226,11 @@ def register(mcp: MCPServer) -> None:
         if did_type == "CONTAINER":
             hints = build_hints(
                 [
+                    (
+                        "Container bytes and length do not roll up child datasets; "
+                        f"use `rucio_list_content {did}` for immediate children and "
+                        f"`rucio_list_files {did}` or `rucio_list_container_replicas {did}` for sizes"
+                    ),
                     f"Use `rucio_list_container_replicas {did}` to find where it is stored",
                     f"Use `rucio_list_did_rules {did}` to see replication rules",
                 ]
