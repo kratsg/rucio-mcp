@@ -48,7 +48,9 @@ python = "<3.14,>=3.13"
 python = "<3.15,>=3.14"
 
 [feature.test.dependencies]
-pytest = ">=9"
+# pytest 9.2 removed _pytest.python.CallSpec2, which the anyio pytest plugin
+# imports at load time, so the plugin fails to load under 9.2
+pytest = ">=9,<9.2"
 pytest-cov = ">=7"
 pytest-asyncio = ">=0.24"
 # starlette.testclient.TestClient hard-requires the real httpx package; unrelated
@@ -104,6 +106,7 @@ build = { cmd = "python -m build", depends-on = ["build-clean"], description = "
 build-check = { cmd = "twine check --strict ./dist/*", depends-on = ["build"], description = "Run twine to check" }
 
 [environments]
+default = ["py314", "test"]
 docs = ["docs"]
 dev = ["dev"]
 helm = { features = ["helm"], no-default-feature = true }
