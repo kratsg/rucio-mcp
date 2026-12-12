@@ -15,6 +15,7 @@ from rucio_mcp.tools._helpers import (
     format_dict,
     format_list,
     get_rucio_client,
+    get_scopes,
     offload,
     paginate_iter,
     parse_did,
@@ -139,7 +140,7 @@ def register(mcp: MCPServer) -> None:
 
         """
         try:
-            scope, name = parse_did(did_pattern)
+            scope, name = parse_did(did_pattern, scopes=get_scopes(ctx))
         except ValueError as exc:
             return error_result(str(exc))
 
@@ -215,7 +216,7 @@ def register(mcp: MCPServer) -> None:
             did: The data identifier in ``scope:name`` format.
         """
         try:
-            scope, name = parse_did(did)
+            scope, name = parse_did(did, scopes=get_scopes(ctx))
         except ValueError as exc:
             return error_result(str(exc))
 
@@ -289,7 +290,7 @@ def register(mcp: MCPServer) -> None:
             offset: Number of results to skip for pagination.
         """
         try:
-            scope, name = parse_did(did)
+            scope, name = parse_did(did, scopes=get_scopes(ctx))
         except ValueError as exc:
             return error_result(str(exc))
 
@@ -343,7 +344,7 @@ def register(mcp: MCPServer) -> None:
             offset: Number of files to skip for pagination.
         """
         try:
-            scope, name = parse_did(did)
+            scope, name = parse_did(did, scopes=get_scopes(ctx))
         except ValueError as exc:
             return error_result(str(exc))
 
@@ -413,7 +414,7 @@ def register(mcp: MCPServer) -> None:
                 Rucio metadata. ``JSON`` returns user-defined metadata.
         """
         try:
-            scope, name = parse_did(did)
+            scope, name = parse_did(did, scopes=get_scopes(ctx))
         except ValueError as exc:
             return error_result(str(exc))
 
@@ -455,7 +456,7 @@ def register(mcp: MCPServer) -> None:
             offset: Number of results to skip for pagination.
         """
         try:
-            scope, name = parse_did(did)
+            scope, name = parse_did(did, scopes=get_scopes(ctx))
         except ValueError as exc:
             return error_result(str(exc))
 

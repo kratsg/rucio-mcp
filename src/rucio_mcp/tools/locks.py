@@ -14,6 +14,7 @@ from rucio_mcp.tools._helpers import (
     error_result,
     format_list,
     get_rucio_client,
+    get_scopes,
     offload,
     paginate_iter,
     parse_did,
@@ -80,7 +81,7 @@ def register(mcp: MCPServer) -> None:
             offset: Number of locks to skip for pagination.
         """
         try:
-            scope, name = parse_did(did)
+            scope, name = parse_did(did, scopes=get_scopes(ctx))
         except ValueError as exc:
             return error_result(str(exc))
 

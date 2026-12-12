@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
+from unittest.mock import patch
 
 import pytest
 from mcp.server.mcpserver import MCPServer
@@ -29,6 +30,18 @@ class TestParseDid:
     def test_no_colon_dotted_did(self) -> None:
         # ATLAS-style dotted DIDs without a colon: scope is the first dot-part
         assert parse_did("mc16_13TeV.foo.bar") == ("mc16_13TeV", "mc16_13TeV.foo.bar")
+
+    def test_accepts_scopes_kwarg(self) -> None:
+        # scopes is forwarded to extract_scope; built-in algorithm ignores it
+        assert parse_did("scope:name", scopes=["scope"]) == ("scope", "name")
+        assert parse_did("scope:name", scopes=None) == ("scope", "name")
+
+    def test_scopes_forwarded_to_extract_scope(self) -> None:
+        with patch(
+            "rucio_mcp.tools._helpers.extract_scope", return_value=("s", "n")
+        ) as mock_extract:
+            parse_did("whatever", scopes=["s"])
+        mock_extract.assert_called_once_with("whatever", scopes=["s"])
 
     def test_no_colon_user_prefix(self) -> None:
         # user.* DIDs use the first two dot-parts as scope
