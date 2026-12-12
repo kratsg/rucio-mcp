@@ -6,9 +6,10 @@ from typing import Annotated, Any
 
 from mcp.server.mcpserver import Context, MCPServer  # noqa: TC002
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
-from pydantic import BaseModel
 
 from rucio_mcp.tools._helpers import (
+    HintedResult,
+    PagedResult,
     build_hints,
     classify_error,
     error_result,
@@ -36,18 +37,15 @@ _STAT_KEYS = [
 _CONTENT_KEYS = ["scope", "name", "type", "bytes", "length"]
 
 
-class RucioListDidsResult(BaseModel):
+class RucioListDidsResult(PagedResult):
     """Structured result of ``rucio_list_dids``."""
 
     did_pattern: str
     did_type: str
     dids: list[str]
-    offset: int
-    limit: int
-    truncated: bool
 
 
-class RucioGetDidResult(BaseModel):
+class RucioGetDidResult(HintedResult):
     """Structured result of ``rucio_get_did``."""
 
     scope: str | None = None
@@ -62,28 +60,22 @@ class RucioGetDidResult(BaseModel):
     updated_at: str | None = None
 
 
-class RucioListContentResult(BaseModel):
+class RucioListContentResult(PagedResult):
     """Structured result of ``rucio_list_content``."""
 
     did: str
     content: list[dict[str, Any]]
-    offset: int
-    limit: int
-    truncated: bool
 
 
-class RucioListFilesResult(BaseModel):
+class RucioListFilesResult(PagedResult):
     """Structured result of ``rucio_list_files``."""
 
     did: str
     long: bool
     files: list[dict[str, Any]]
-    offset: int
-    limit: int
-    truncated: bool
 
 
-class RucioGetMetadataResult(BaseModel):
+class RucioGetMetadataResult(HintedResult):
     """Structured result of ``rucio_get_metadata``."""
 
     did: str
@@ -91,14 +83,11 @@ class RucioGetMetadataResult(BaseModel):
     metadata: dict[str, Any]
 
 
-class RucioListParentDidsResult(BaseModel):
+class RucioListParentDidsResult(PagedResult):
     """Structured result of ``rucio_list_parent_dids``."""
 
     did: str
     parents: list[dict[str, Any]]
-    offset: int
-    limit: int
-    truncated: bool
 
 
 def register(mcp: MCPServer) -> None:
@@ -175,14 +164,13 @@ def register(mcp: MCPServer) -> None:
             for r in results
         ]
         lines = "\n".join(f"- `{d}`" for d in did_names)
-        hints = build_hints(
-            [
-                "Use `rucio_get_did <scope:name>` to inspect a specific DID",
-                "Use `rucio_list_dataset_replicas <scope:name>` to find where it is stored",
-                "Use `rucio_list_did_rules <scope:name>` to see replication rules",
-            ]
-        )
+        hints = [
+            "Use `rucio_get_did <scope:name>` to inspect a specific DID",
+            "Use `rucio_list_dataset_replicas <scope:name>` to find where it is stored",
+            "Use `rucio_list_did_rules <scope:name>` to see replication rules",
+        ]
         payload = RucioListDidsResult(
+            hints=hints,
             did_pattern=did_pattern,
             did_type=did_type,
             dids=did_names,
@@ -191,7 +179,9 @@ def register(mcp: MCPServer) -> None:
             truncated=has_more,
         )
         return CallToolResult(
-            content=[TextContent(type="text", text=banner + lines + hints)],
+            content=[
+                TextContent(type="text", text=banner + lines + build_hints(hints))
+            ],
             structured_content=payload.model_dump(mode="json"),
         )
 
@@ -227,39 +217,36 @@ def register(mcp: MCPServer) -> None:
 
         did_type = result.get("type", "")
         if did_type == "CONTAINER":
-            hints = build_hints(
-                [
-                    (
-                        "Container bytes and length do not roll up child datasets; "
-                        f"use `rucio_list_content {did}` for immediate children and "
-                        f"`rucio_list_files {did}` or `rucio_list_container_replicas {did}` for sizes"
-                    ),
-                    f"Use `rucio_list_container_replicas {did}` to find where it is stored",
-                    f"Use `rucio_list_did_rules {did}` to see replication rules",
-                ]
-            )
+            hints = [
+                (
+                    "Container bytes and length do not roll up child datasets; "
+                    f"use `rucio_list_content {did}` for immediate children and "
+                    f"`rucio_list_files {did}` or `rucio_list_container_replicas {did}` for sizes"
+                ),
+                f"Use `rucio_list_container_replicas {did}` to find where it is stored",
+                f"Use `rucio_list_did_rules {did}` to see replication rules",
+            ]
         elif did_type == "DATASET":
-            hints = build_hints(
-                [
-                    f"Use `rucio_list_dataset_replicas {did}` for a summary view per RSE",
-                    f"Use `rucio_list_replicas {did}` for per-file PFN details",
-                    f"Use `rucio_list_did_rules {did}` to see replication rules",
-                ]
-            )
+            hints = [
+                f"Use `rucio_list_dataset_replicas {did}` for a summary view per RSE",
+                f"Use `rucio_list_replicas {did}` for per-file PFN details",
+                f"Use `rucio_list_did_rules {did}` to see replication rules",
+            ]
         else:
-            hints = build_hints(
-                [
-                    f"Use `rucio_list_parent_dids {did}` to find parent datasets",
-                    f"Use `rucio_list_replicas {did}` to find replica locations",
-                ]
-            )
+            hints = [
+                f"Use `rucio_list_parent_dids {did}` to find parent datasets",
+                f"Use `rucio_list_replicas {did}` to find replica locations",
+            ]
 
-        payload = RucioGetDidResult(**{k: result.get(k) for k in _STAT_KEYS})
+        payload = RucioGetDidResult(
+            hints=hints, **{k: result.get(k) for k in _STAT_KEYS}
+        )
         return CallToolResult(
             content=[
                 TextContent(
                     type="text",
-                    text=format_dict(result, include_keys=_STAT_KEYS) + hints,
+                    text=format_dict(result, include_keys=_STAT_KEYS)
+                    + build_hints(hints),
                 )
             ],
             structured_content=payload.model_dump(mode="json"),
@@ -308,12 +295,17 @@ def register(mcp: MCPServer) -> None:
                 ).model_dump(mode="json"),
             )
 
-        hints = build_hints(
-            ["Use `rucio_get_did <scope:name>` to inspect any child DID"]
+        hints = ["Use `rucio_get_did <scope:name>` to inspect any child DID"]
+        text = (
+            banner + format_list(page, include_keys=_CONTENT_KEYS) + build_hints(hints)
         )
-        text = banner + format_list(page, include_keys=_CONTENT_KEYS) + hints
         payload = RucioListContentResult(
-            did=did, content=page, offset=offset, limit=limit, truncated=has_more
+            hints=hints,
+            did=did,
+            content=page,
+            offset=offset,
+            limit=limit,
+            truncated=has_more,
         )
         return CallToolResult(
             content=[TextContent(type="text", text=text)],
@@ -367,20 +359,19 @@ def register(mcp: MCPServer) -> None:
                 ).model_dump(mode="json"),
             )
 
-        hints = build_hints(
-            [f"Use `rucio_list_replicas {did}` to find where files are stored"]
-        )
+        hints = [f"Use `rucio_list_replicas {did}` to find where files are stored"]
         if long:
-            text = banner + format_list(page) + hints
+            text = banner + format_list(page) + build_hints(hints)
         else:
             text = (
                 banner
                 + "\n".join(
                     f"- `{r['scope']}:{r['name']}`" for r in page if isinstance(r, dict)
                 )
-                + hints
+                + build_hints(hints)
             )
         payload = RucioListFilesResult(
+            hints=hints,
             did=did,
             long=long,
             files=page,
@@ -423,12 +414,14 @@ def register(mcp: MCPServer) -> None:
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
 
-        hints = build_hints(
-            [f"Use `rucio_get_did {did}` for structure and size information"]
+        hints = [f"Use `rucio_get_did {did}` for structure and size information"]
+        payload = RucioGetMetadataResult(
+            hints=hints, did=did, plugin=plugin, metadata=result
         )
-        payload = RucioGetMetadataResult(did=did, plugin=plugin, metadata=result)
         return CallToolResult(
-            content=[TextContent(type="text", text=format_dict(result) + hints)],
+            content=[
+                TextContent(type="text", text=format_dict(result) + build_hints(hints))
+            ],
             structured_content=payload.model_dump(mode="json"),
         )
 
@@ -474,12 +467,15 @@ def register(mcp: MCPServer) -> None:
                 ).model_dump(mode="json"),
             )
 
-        hints = build_hints(
-            ["Use `rucio_get_did <scope:name>` to inspect any parent DID"]
-        )
-        text = banner + format_list(page) + hints
+        hints = ["Use `rucio_get_did <scope:name>` to inspect any parent DID"]
+        text = banner + format_list(page) + build_hints(hints)
         payload = RucioListParentDidsResult(
-            did=did, parents=page, offset=offset, limit=limit, truncated=has_more
+            hints=hints,
+            did=did,
+            parents=page,
+            offset=offset,
+            limit=limit,
+            truncated=has_more,
         )
         return CallToolResult(
             content=[TextContent(type="text", text=text)],

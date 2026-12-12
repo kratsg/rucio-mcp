@@ -520,3 +520,26 @@ class TestRucioGetMetadata:
         fn = registered_tools["rucio_get_metadata"]
         result = await fn("mc20_13TeV:somename", ctx=mock_ctx)
         assert "rucio_get_did" in tool_text(result)
+
+
+class TestStructuredHints:
+    async def test_get_did_hints_match_text_footer(
+        self,
+        registered_tools: dict[str, Callable[..., Awaitable[CallToolResult]]],
+        mock_ctx: MagicMock,
+        mock_rucio_client: MagicMock,
+        tool_text: Callable[[CallToolResult], str],
+    ) -> None:
+        mock_rucio_client.get_did.return_value = {
+            "scope": "mc16_13TeV",
+            "name": "some.container",
+            "type": "CONTAINER",
+        }
+        result = await registered_tools["rucio_get_did"](
+            "mc16_13TeV:some.container", ctx=mock_ctx
+        )
+        assert result.structured_content is not None
+        hints = result.structured_content["hints"]
+        assert any("rucio_list_container_replicas" in h for h in hints)
+        for hint in hints:
+            assert f"- {hint}" in tool_text(result)

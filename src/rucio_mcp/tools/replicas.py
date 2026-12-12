@@ -6,12 +6,12 @@ from typing import TYPE_CHECKING, Annotated, Any
 
 from mcp.server.mcpserver import Context, MCPServer  # noqa: TC002
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
-from pydantic import BaseModel
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
 from rucio_mcp.tools._helpers import (
+    PagedResult,
     build_hints,
     classify_error,
     error_result,
@@ -26,34 +26,25 @@ _DATASET_REPLICA_KEYS = ["rse", "available_bytes", "available_length", "state"]
 _DATASET_REPLICA_BYTE_KEYS = frozenset({"available_bytes"})
 
 
-class RucioListReplicasResult(BaseModel):
+class RucioListReplicasResult(PagedResult):
     """Structured result of ``rucio_list_replicas``."""
 
     dids: list[str]
     replicas: list[dict[str, Any]]
-    offset: int
-    limit: int
-    truncated: bool
 
 
-class RucioListContainerReplicasResult(BaseModel):
+class RucioListContainerReplicasResult(PagedResult):
     """Structured result of ``rucio_list_container_replicas``."""
 
     did: str
     replicas: list[dict[str, Any]]
-    offset: int
-    limit: int
-    truncated: bool
 
 
-class RucioListDatasetReplicasResult(BaseModel):
+class RucioListDatasetReplicasResult(PagedResult):
     """Structured result of ``rucio_list_dataset_replicas``."""
 
     did: str
     replicas: list[dict[str, Any]]
-    offset: int
-    limit: int
-    truncated: bool
 
 
 def _format_file_replicas(replicas: list[dict[str, Any]]) -> str:
@@ -157,11 +148,10 @@ def register(mcp: MCPServer) -> None:
                 ).model_dump(mode="json"),
             )
 
-        hints = build_hints(
-            ["Use `rucio_list_dataset_replicas <did>` for a summary view per RSE"]
-        )
-        text = banner + _format_file_replicas(results) + hints
+        hints = ["Use `rucio_list_dataset_replicas <did>` for a summary view per RSE"]
+        text = banner + _format_file_replicas(results) + build_hints(hints)
         payload = RucioListReplicasResult(
+            hints=hints,
             dids=did_list,
             replicas=results,
             offset=offset,
@@ -240,12 +230,10 @@ def register(mcp: MCPServer) -> None:
                 ).model_dump(mode="json"),
             )
 
-        hints = build_hints(
-            [
-                f"Use `rucio_list_replicas {did}` for per-file PFN details",
-                f"Use `rucio_list_did_rules {did}` to see replication rules",
-            ]
-        )
+        hints = [
+            f"Use `rucio_list_replicas {did}` for per-file PFN details",
+            f"Use `rucio_list_did_rules {did}` to see replication rules",
+        ]
         text = (
             banner
             + format_list(
@@ -253,10 +241,15 @@ def register(mcp: MCPServer) -> None:
                 include_keys=_DATASET_REPLICA_KEYS,
                 byte_keys=_DATASET_REPLICA_BYTE_KEYS,
             )
-            + hints
+            + build_hints(hints)
         )
         payload = RucioListContainerReplicasResult(
-            did=did, replicas=page, offset=offset, limit=limit, truncated=has_more
+            hints=hints,
+            did=did,
+            replicas=page,
+            offset=offset,
+            limit=limit,
+            truncated=has_more,
         )
         return CallToolResult(
             content=[TextContent(type="text", text=text)],
@@ -303,30 +296,34 @@ def register(mcp: MCPServer) -> None:
             return classify_error(exc)
 
         if not page:
-            hints = build_hints(
-                [
-                    f"If {did} is a container DID, use `rucio_list_container_replicas {did}` instead",
-                ]
-            )
+            hints = [
+                f"If {did} is a container DID, use `rucio_list_container_replicas {did}` instead",
+            ]
             return CallToolResult(
                 content=[
-                    TextContent(type="text", text="No dataset replicas found." + hints)
+                    TextContent(
+                        type="text",
+                        text="No dataset replicas found." + build_hints(hints),
+                    )
                 ],
                 structured_content=RucioListDatasetReplicasResult(
-                    did=did, replicas=[], offset=offset, limit=limit, truncated=False
+                    hints=hints,
+                    did=did,
+                    replicas=[],
+                    offset=offset,
+                    limit=limit,
+                    truncated=False,
                 ).model_dump(mode="json"),
             )
 
-        hints = build_hints(
-            [
-                f"Use `rucio_list_replicas {did}` for per-file PFN details",
-                f"Use `rucio_list_did_rules {did}` to see replication rules",
-                (
-                    f"If results look incomplete and {did} is a container, use "
-                    f"`rucio_list_content {did}` to find child datasets and check their replicas individually."
-                ),
-            ]
-        )
+        hints = [
+            f"Use `rucio_list_replicas {did}` for per-file PFN details",
+            f"Use `rucio_list_did_rules {did}` to see replication rules",
+            (
+                f"If results look incomplete and {did} is a container, use "
+                f"`rucio_list_content {did}` to find child datasets and check their replicas individually."
+            ),
+        ]
         text = (
             banner
             + format_list(
@@ -334,10 +331,15 @@ def register(mcp: MCPServer) -> None:
                 include_keys=_DATASET_REPLICA_KEYS,
                 byte_keys=_DATASET_REPLICA_BYTE_KEYS,
             )
-            + hints
+            + build_hints(hints)
         )
         payload = RucioListDatasetReplicasResult(
-            did=did, replicas=page, offset=offset, limit=limit, truncated=has_more
+            hints=hints,
+            did=did,
+            replicas=page,
+            offset=offset,
+            limit=limit,
+            truncated=has_more,
         )
         return CallToolResult(
             content=[TextContent(type="text", text=text)],

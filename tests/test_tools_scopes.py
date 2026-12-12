@@ -142,6 +142,8 @@ class TestRucioListScopes:
             "offset": 0,
             "limit": 100,
             "truncated": False,
+            "next_offset": None,
+            "hints": [],
         }
 
     async def test_error_on_exception(
@@ -242,3 +244,45 @@ class TestRucioListScopesForAccount:
         result = await fn(ctx=mock_ctx)
         assert tool_text(result).startswith("Error:")
         assert result.is_error is True
+
+
+class TestStructuredHintsAndNextOffset:
+    async def test_hints_match_text_footer(
+        self,
+        registered_tools: dict[str, Callable[..., Awaitable[CallToolResult]]],
+        mock_ctx: MagicMock,
+        mock_rucio_client: MagicMock,
+        tool_text: Callable[[CallToolResult], str],
+    ) -> None:
+        mock_rucio_client.list_scopes.return_value = ["a", "b"]
+        result = await registered_tools["rucio_list_scopes"](ctx=mock_ctx)
+        assert result.structured_content is not None
+        hints = result.structured_content["hints"]
+        assert hints
+        for hint in hints:
+            assert f"- {hint}" in tool_text(result)
+
+    async def test_next_offset_set_when_more_available(
+        self,
+        registered_tools: dict[str, Callable[..., Awaitable[CallToolResult]]],
+        mock_ctx: MagicMock,
+        mock_rucio_client: MagicMock,
+    ) -> None:
+        mock_rucio_client.list_scopes.return_value = ["a", "b", "c", "d", "e"]
+        result = await registered_tools["rucio_list_scopes"](
+            limit=2, offset=1, ctx=mock_ctx
+        )
+        assert result.structured_content is not None
+        assert result.structured_content["truncated"] is True
+        assert result.structured_content["next_offset"] == 3
+
+    async def test_next_offset_none_on_last_page(
+        self,
+        registered_tools: dict[str, Callable[..., Awaitable[CallToolResult]]],
+        mock_ctx: MagicMock,
+        mock_rucio_client: MagicMock,
+    ) -> None:
+        mock_rucio_client.list_scopes.return_value = ["a", "b"]
+        result = await registered_tools["rucio_list_scopes"](ctx=mock_ctx)
+        assert result.structured_content is not None
+        assert result.structured_content["next_offset"] is None

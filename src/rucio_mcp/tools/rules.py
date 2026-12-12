@@ -6,12 +6,13 @@ from typing import Annotated, Any
 
 from mcp.server.mcpserver import Context, MCPServer  # noqa: TC002
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
-from pydantic import BaseModel
 
 from rucio_mcp.tools._helpers import (
     DEFAULT_MAX_RULE_LIFETIME,
     DEFAULT_RULE_SETTINGS,
     RULE_LIST_KEYS,
+    HintedResult,
+    PagedResult,
     RuleSettings,
     build_hints,
     check_write_allowed,
@@ -46,17 +47,14 @@ _RULE_INFO_KEYS = [
 _RULE_BYTE_KEYS = frozenset({"bytes"})
 
 
-class RucioListDidRulesResult(BaseModel):
+class RucioListDidRulesResult(PagedResult):
     """Structured result of ``rucio_list_did_rules``."""
 
     did: str
     rules: list[dict[str, Any]]
-    offset: int
-    limit: int
-    truncated: bool
 
 
-class RucioGetReplicationRuleResult(BaseModel):
+class RucioGetReplicationRuleResult(HintedResult):
     """Structured result of ``rucio_get_replication_rule``."""
 
     id: str | None = None
@@ -76,28 +74,22 @@ class RucioGetReplicationRuleResult(BaseModel):
     updated_at: str | None = None
 
 
-class RucioListRuleHistoryResult(BaseModel):
+class RucioListRuleHistoryResult(PagedResult):
     """Structured result of ``rucio_list_rule_history``."""
 
     did: str
     history: list[dict[str, Any]]
-    offset: int
-    limit: int
-    truncated: bool
 
 
-class RucioListReplicationRulesResult(BaseModel):
+class RucioListReplicationRulesResult(PagedResult):
     """Structured result of ``rucio_list_replication_rules``."""
 
     scope: str
     account: str
     rules: list[dict[str, Any]]
-    offset: int
-    limit: int
-    truncated: bool
 
 
-class RucioAddRuleResult(BaseModel):
+class RucioAddRuleResult(HintedResult):
     """Structured result of ``rucio_add_rule``."""
 
     dids: list[str]
@@ -106,7 +98,7 @@ class RucioAddRuleResult(BaseModel):
     rule_ids: list[str]
 
 
-class RucioDeleteRuleResult(BaseModel):
+class RucioDeleteRuleResult(HintedResult):
     """Structured result of ``rucio_delete_rule``."""
 
     rule_id: str
@@ -114,7 +106,7 @@ class RucioDeleteRuleResult(BaseModel):
     deleted: bool
 
 
-class RucioUpdateRuleResult(BaseModel):
+class RucioUpdateRuleResult(HintedResult):
     """Structured result of ``rucio_update_rule``."""
 
     rule_id: str
@@ -122,7 +114,7 @@ class RucioUpdateRuleResult(BaseModel):
     updated: bool
 
 
-class RucioReduceRuleResult(BaseModel):
+class RucioReduceRuleResult(HintedResult):
     """Structured result of ``rucio_reduce_rule``."""
 
     rule_id: str
@@ -130,7 +122,7 @@ class RucioReduceRuleResult(BaseModel):
     new_rule_id: str
 
 
-class RucioMoveRuleResult(BaseModel):
+class RucioMoveRuleResult(HintedResult):
     """Structured result of ``rucio_move_rule``."""
 
     rule_id: str
@@ -138,14 +130,14 @@ class RucioMoveRuleResult(BaseModel):
     new_rule_id: str
 
 
-class RucioApproveRuleResult(BaseModel):
+class RucioApproveRuleResult(HintedResult):
     """Structured result of ``rucio_approve_rule``."""
 
     rule_id: str
     approved: bool
 
 
-class RucioDenyRuleResult(BaseModel):
+class RucioDenyRuleResult(HintedResult):
     """Structured result of ``rucio_deny_rule``."""
 
     rule_id: str
@@ -210,20 +202,23 @@ def register(
                 ).model_dump(mode="json"),
             )
 
-        hints = build_hints(
-            [
-                "Use `rucio_get_replication_rule <rule_id>` to see full details of a specific rule"
-            ]
-        )
+        hints = [
+            "Use `rucio_get_replication_rule <rule_id>` to see full details of a specific rule"
+        ]
         text = (
             banner
             + format_list(
                 results, include_keys=RULE_LIST_KEYS, byte_keys=_RULE_BYTE_KEYS
             )
-            + hints
+            + build_hints(hints)
         )
         payload = RucioListDidRulesResult(
-            did=did, rules=results, offset=offset, limit=limit, truncated=has_more
+            hints=hints,
+            did=did,
+            rules=results,
+            offset=offset,
+            limit=limit,
+            truncated=has_more,
         )
         return CallToolResult(
             content=[TextContent(type="text", text=text)],
@@ -261,39 +256,30 @@ def register(
         state = result.get("state", "")
         did = f"{result.get('scope', '')}:{result.get('name', '')}"
         if state == "STUCK":
-            hints = build_hints(
-                [
-                    (
-                        "Rule is STUCK. Check if the destination RSE has capacity: "
-                        f"`rucio_get_rse_usage {result.get('rse_expression', '<rse>')}`"
-                    ),
-                    "Check the `error` field above for the specific failure reason",
-                ]
-            )
+            hints = [
+                (
+                    "Rule is STUCK. Check if the destination RSE has capacity: "
+                    f"`rucio_get_rse_usage {result.get('rse_expression', '<rse>')}`"
+                ),
+                "Check the `error` field above for the specific failure reason",
+            ]
         elif state == "REPLICATING":
-            hints = build_hints(
-                [
-                    f"Rule is still transferring. Check again with `rucio_get_replication_rule {rule_id}`",
-                    f"Use `rucio_list_dataset_replicas {did}` to see per-RSE progress",
-                ]
-            )
+            hints = [
+                f"Rule is still transferring. Check again with `rucio_get_replication_rule {rule_id}`",
+                f"Use `rucio_list_dataset_replicas {did}` to see per-RSE progress",
+            ]
         elif state == "OK":
-            hints = build_hints(
-                [
-                    f"Rule is complete. Use `rucio_list_dataset_replicas {did}` to verify replicas",
-                ]
-            )
+            hints = [
+                f"Rule is complete. Use `rucio_list_dataset_replicas {did}` to verify replicas",
+            ]
         else:
-            hints = build_hints(
-                [f"Use `rucio_list_did_rules {did}` to see all rules for this DID"]
-            )
+            hints = [f"Use `rucio_list_did_rules {did}` to see all rules for this DID"]
 
-        text = (
-            format_dict(result, include_keys=_RULE_INFO_KEYS, byte_keys=_RULE_BYTE_KEYS)
-            + hints
-        )
+        text = format_dict(
+            result, include_keys=_RULE_INFO_KEYS, byte_keys=_RULE_BYTE_KEYS
+        ) + build_hints(hints)
         payload = RucioGetReplicationRuleResult(
-            **{k: result.get(k) for k in _RULE_INFO_KEYS}
+            hints=hints, **{k: result.get(k) for k in _RULE_INFO_KEYS}
         )
         return CallToolResult(
             content=[TextContent(type="text", text=text)],
@@ -346,14 +332,17 @@ def register(
                 ).model_dump(mode="json"),
             )
 
-        hints = build_hints(
-            [
-                f"Use `rucio_list_did_rules {did}` to see the current active rules for this DID"
-            ]
-        )
-        text = banner + format_list(page) + hints
+        hints = [
+            f"Use `rucio_list_did_rules {did}` to see the current active rules for this DID"
+        ]
+        text = banner + format_list(page) + build_hints(hints)
         payload = RucioListRuleHistoryResult(
-            did=did, history=page, offset=offset, limit=limit, truncated=has_more
+            hints=hints,
+            did=did,
+            history=page,
+            offset=offset,
+            limit=limit,
+            truncated=has_more,
         )
         return CallToolResult(
             content=[TextContent(type="text", text=text)],
@@ -415,19 +404,18 @@ def register(
                 ).model_dump(mode="json"),
             )
 
-        hints = build_hints(
-            [
-                "Use `rucio_get_replication_rule <rule_id>` to see full details of a specific rule"
-            ]
-        )
+        hints = [
+            "Use `rucio_get_replication_rule <rule_id>` to see full details of a specific rule"
+        ]
         text = (
             banner
             + format_list(
                 results, include_keys=RULE_LIST_KEYS, byte_keys=_RULE_BYTE_KEYS
             )
-            + hints
+            + build_hints(hints)
         )
         payload = RucioListReplicationRulesResult(
+            hints=hints,
             scope=scope,
             account=account,
             rules=results,
@@ -561,15 +549,14 @@ def register(
             return classify_error(exc)
 
         rule_list = "\n".join(f"- `{rid}`" for rid in rule_ids)
-        hints = build_hints(
-            [
-                f"Use `rucio_get_replication_rule {rule_ids[0]}` to check rule status"
-                if rule_ids
-                else "Use `rucio_list_replication_rules` to find your rules"
-            ]
-        )
-        text = "**Created rule(s):**\n" + rule_list + hints
+        hints = [
+            f"Use `rucio_get_replication_rule {rule_ids[0]}` to check rule status"
+            if rule_ids
+            else "Use `rucio_list_replication_rules` to find your rules"
+        ]
+        text = "**Created rule(s):**\n" + rule_list + build_hints(hints)
         payload = RucioAddRuleResult(
+            hints=hints,
             dids=did_list,
             copies=copies,
             rse_expression=rse_expression,
@@ -626,14 +613,16 @@ def register(
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
 
-        hints = build_hints(
-            ["Use `rucio_list_did_rules <scope:name>` to verify the rule is gone"]
-        )
+        hints = ["Use `rucio_list_did_rules <scope:name>` to verify the rule is gone"]
         payload = RucioDeleteRuleResult(
-            rule_id=rule_id, purge_replicas=purge_replicas, deleted=True
+            hints=hints, rule_id=rule_id, purge_replicas=purge_replicas, deleted=True
         )
         return CallToolResult(
-            content=[TextContent(type="text", text=f"Rule {rule_id} deleted." + hints)],
+            content=[
+                TextContent(
+                    type="text", text=f"Rule {rule_id} deleted." + build_hints(hints)
+                )
+            ],
             structured_content=payload.model_dump(mode="json"),
         )
 
@@ -703,14 +692,16 @@ def register(
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
 
-        hints = build_hints(
-            [f"Use `rucio_get_replication_rule {rule_id}` to verify the change"]
-        )
+        hints = [f"Use `rucio_get_replication_rule {rule_id}` to verify the change"]
         payload = RucioUpdateRuleResult(
-            rule_id=rule_id, updated_fields=options, updated=True
+            hints=hints, rule_id=rule_id, updated_fields=options, updated=True
         )
         return CallToolResult(
-            content=[TextContent(type="text", text=f"Rule {rule_id} updated." + hints)],
+            content=[
+                TextContent(
+                    type="text", text=f"Rule {rule_id} updated." + build_hints(hints)
+                )
+            ],
             structured_content=payload.model_dump(mode="json"),
         )
 
@@ -751,19 +742,18 @@ def register(
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
 
-        hints = build_hints(
-            [
-                f"Use `rucio_get_replication_rule {new_rule_id}` to check the new rule status"
-            ]
-        )
+        hints = [
+            f"Use `rucio_get_replication_rule {new_rule_id}` to check the new rule status"
+        ]
         payload = RucioReduceRuleResult(
-            rule_id=rule_id, copies=copies, new_rule_id=new_rule_id
+            hints=hints, rule_id=rule_id, copies=copies, new_rule_id=new_rule_id
         )
         return CallToolResult(
             content=[
                 TextContent(
                     type="text",
-                    text=f"Rule reduced. New rule ID: {new_rule_id}" + hints,
+                    text=f"Rule reduced. New rule ID: {new_rule_id}"
+                    + build_hints(hints),
                 )
             ],
             structured_content=payload.model_dump(mode="json"),
@@ -802,18 +792,20 @@ def register(
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
 
-        hints = build_hints(
-            [
-                f"Use `rucio_get_replication_rule {new_rule_id}` to check the new rule status"
-            ]
-        )
+        hints = [
+            f"Use `rucio_get_replication_rule {new_rule_id}` to check the new rule status"
+        ]
         payload = RucioMoveRuleResult(
-            rule_id=rule_id, rse_expression=rse_expression, new_rule_id=new_rule_id
+            hints=hints,
+            rule_id=rule_id,
+            rse_expression=rse_expression,
+            new_rule_id=new_rule_id,
         )
         return CallToolResult(
             content=[
                 TextContent(
-                    type="text", text=f"Rule moved. New rule ID: {new_rule_id}" + hints
+                    type="text",
+                    text=f"Rule moved. New rule ID: {new_rule_id}" + build_hints(hints),
                 )
             ],
             structured_content=payload.model_dump(mode="json"),
@@ -853,13 +845,15 @@ def register(
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
 
-        hints = build_hints(
-            [f"Use `rucio_get_replication_rule {rule_id}` to see updated rule status"]
-        )
-        payload = RucioApproveRuleResult(rule_id=rule_id, approved=True)
+        hints = [
+            f"Use `rucio_get_replication_rule {rule_id}` to see updated rule status"
+        ]
+        payload = RucioApproveRuleResult(hints=hints, rule_id=rule_id, approved=True)
         return CallToolResult(
             content=[
-                TextContent(type="text", text=f"Rule {rule_id} approved." + hints)
+                TextContent(
+                    type="text", text=f"Rule {rule_id} approved." + build_hints(hints)
+                )
             ],
             structured_content=payload.model_dump(mode="json"),
         )
@@ -892,11 +886,17 @@ def register(
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
 
-        hints = build_hints(
-            [f"Use `rucio_get_replication_rule {rule_id}` to see updated rule status"]
+        hints = [
+            f"Use `rucio_get_replication_rule {rule_id}` to see updated rule status"
+        ]
+        payload = RucioDenyRuleResult(
+            hints=hints, rule_id=rule_id, reason=reason, denied=True
         )
-        payload = RucioDenyRuleResult(rule_id=rule_id, reason=reason, denied=True)
         return CallToolResult(
-            content=[TextContent(type="text", text=f"Rule {rule_id} denied." + hints)],
+            content=[
+                TextContent(
+                    type="text", text=f"Rule {rule_id} denied." + build_hints(hints)
+                )
+            ],
             structured_content=payload.model_dump(mode="json"),
         )

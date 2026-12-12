@@ -9,9 +9,9 @@ from typing import Annotated, Any
 
 from mcp.server.mcpserver import Context, MCPServer  # noqa: TC002
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
-from pydantic import BaseModel
 
 from rucio_mcp.tools._helpers import (
+    HintedResult,
     build_hints,
     classify_error,
     error_result,
@@ -21,13 +21,13 @@ from rucio_mcp.tools._helpers import (
 )
 
 
-class RucioPingResult(BaseModel):
+class RucioPingResult(HintedResult):
     """Structured result of ``rucio_ping``."""
 
     version: str | None = None
 
 
-class RucioWhoamiResult(BaseModel):
+class RucioWhoamiResult(HintedResult):
     """Structured result of ``rucio_whoami``."""
 
     account: str | None = None
@@ -37,7 +37,7 @@ class RucioWhoamiResult(BaseModel):
     created_at: str | None = None
 
 
-class RucioTokenInfoResult(BaseModel):
+class RucioTokenInfoResult(HintedResult):
     """Structured result of ``rucio_token_info``."""
 
     is_jwt: bool
@@ -73,11 +73,11 @@ def register(mcp: MCPServer, *, transport: str = "stdio") -> None:
             return classify_error(exc)
 
         body = format_dict(result) if isinstance(result, dict) else str(result)
-        hints = build_hints(["Use `rucio_whoami` to check your authenticated account"])
+        hints = ["Use `rucio_whoami` to check your authenticated account"]
         version = result.get("version") if isinstance(result, dict) else None
-        payload = RucioPingResult(version=version)
+        payload = RucioPingResult(hints=hints, version=version)
         return CallToolResult(
-            content=[TextContent(type="text", text=body + hints)],
+            content=[TextContent(type="text", text=body + build_hints(hints))],
             structured_content=payload.model_dump(mode="json"),
         )
 
@@ -103,13 +103,12 @@ def register(mcp: MCPServer, *, transport: str = "stdio") -> None:
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
 
-        hints = build_hints(
-            [
-                "Use `rucio_get_local_account_usage` to check your storage consumption",
-                "Use `rucio_get_local_account_limits` to see your storage quotas",
-            ]
-        )
+        hints = [
+            "Use `rucio_get_local_account_usage` to check your storage consumption",
+            "Use `rucio_get_local_account_limits` to see your storage quotas",
+        ]
         payload = RucioWhoamiResult(
+            hints=hints,
             account=result.get("account"),
             type=result.get("type"),
             email=result.get("email"),
@@ -117,7 +116,9 @@ def register(mcp: MCPServer, *, transport: str = "stdio") -> None:
             created_at=result.get("created_at"),
         )
         return CallToolResult(
-            content=[TextContent(type="text", text=format_dict(result) + hints)],
+            content=[
+                TextContent(type="text", text=format_dict(result) + build_hints(hints))
+            ],
             structured_content=payload.model_dump(mode="json"),
         )
 
@@ -212,8 +213,9 @@ def register(mcp: MCPServer, *, transport: str = "stdio") -> None:
                     structured_content=payload.model_dump(mode="json"),
                 )
 
-            hints = build_hints(["Use `rucio_whoami` to confirm account identity"])
+            hints = ["Use `rucio_whoami` to confirm account identity"]
             payload = RucioTokenInfoResult(
+                hints=hints,
                 is_jwt=True,
                 expires_at=expires_at,
                 expired=expired,
@@ -223,6 +225,8 @@ def register(mcp: MCPServer, *, transport: str = "stdio") -> None:
                 audience=jwt_payload.get("aud"),
             )
             return CallToolResult(
-                content=[TextContent(type="text", text="\n".join(lines) + hints)],
+                content=[
+                    TextContent(type="text", text="\n".join(lines) + build_hints(hints))
+                ],
                 structured_content=payload.model_dump(mode="json"),
             )

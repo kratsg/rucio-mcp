@@ -9,14 +9,13 @@ from typing import Annotated
 
 from mcp.server.mcpserver import MCPServer  # noqa: TC002
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
-from pydantic import BaseModel
 
-from rucio_mcp.tools._helpers import error_result
+from rucio_mcp.tools._helpers import HintedResult, error_result
 
 _PROXY_TIMEOUT_S = 30.0
 
 
-class RucioVomsProxyInfoResult(BaseModel):
+class RucioVomsProxyInfoResult(HintedResult):
     """Structured result of ``rucio_voms_proxy_info``."""
 
     output: str

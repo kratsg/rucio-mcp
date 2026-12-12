@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar
 
 from anyio import CapacityLimiter, to_thread
 from mcp.types import CallToolResult, TextContent
+from pydantic import BaseModel, Field, model_validator
 from rucio.common.exception import RucioException
 from rucio.common.utils import extract_scope
 
@@ -221,6 +222,36 @@ def build_hints(hints: list[str]) -> str:
         return ""
     lines = "\n".join(f"- {h}" for h in hints)
     return f"\n\n**Next steps:**\n{lines}"
+
+
+class HintedResult(BaseModel):
+    """Base of every tool result model.
+
+    ``hints`` repeats the strings rendered by :func:`build_hints` in the
+    markdown text so clients that only read ``structuredContent`` still see
+    the next-step guidance.
+    """
+
+    hints: list[str] = Field(default_factory=list)
+
+
+class PagedResult(HintedResult):
+    """Base of paginated tool result models.
+
+    ``next_offset`` is the ``offset`` to pass for the next page, or ``None`` on
+    the last page. :func:`paginate_iter` sets ``truncated`` only when the page
+    is full, so the next page always starts at ``offset + limit``.
+    """
+
+    offset: int
+    limit: int
+    truncated: bool
+    next_offset: int | None = None
+
+    @model_validator(mode="after")
+    def _set_next_offset(self) -> PagedResult:
+        self.next_offset = self.offset + self.limit if self.truncated else None
+        return self
 
 
 def error_result(message: str) -> CallToolResult:
