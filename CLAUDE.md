@@ -277,9 +277,9 @@ from mcp.server.mcpserver import (
     MCPServer,
 )  # noqa: TC002 (needed at runtime for eval_str signature introspection)
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
-from pydantic import BaseModel
 
 from rucio_mcp.tools._helpers import (
+    HintedResult,
     build_hints,
     classify_error,
     get_rucio_client,
@@ -287,7 +287,7 @@ from rucio_mcp.tools._helpers import (
 )
 
 
-class RucioMyToolResult(BaseModel):
+class RucioMyToolResult(HintedResult):
     """Structured result of rucio_my_tool."""
 
     param: str
@@ -312,9 +312,9 @@ def register(mcp: MCPServer) -> None:
             result = client.some_method(param)
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
-        hints = build_hints(["Use `rucio_other_tool` to do the next thing"])
-        text = str(result) + hints
-        payload = RucioMyToolResult(param=param, **result)
+        hints = ["Use `rucio_other_tool` to do the next thing"]
+        text = str(result) + build_hints(hints)
+        payload = RucioMyToolResult(hints=hints, param=param, **result)
         return CallToolResult(
             content=[TextContent(type="text", text=text)],
             structured_content=payload.model_dump(mode="json"),
@@ -351,10 +351,14 @@ Key conventions:
 - `except Exception as exc:` lines carry `# noqa: BLE001` inline;
   `broad-exception-caught` is disabled globally in pylint (`pyproject.toml`)
 - List tools accept `limit: int` and `offset: int` for pagination; use
-  `paginate_iter(iterator, limit, offset)` from `_helpers.py`
-- All tools append `build_hints([...])` from `_helpers.py` to guide the LLM on
-  what to do next, on the markdown text going into the `TextContent` block --
-  never on `structured_content`
+  `paginate_iter(iterator, limit, offset)` from `_helpers.py`; their result
+  models inherit `PagedResult` (which carries `offset`, `limit`, `truncated` and
+  a derived `next_offset`, `None` on the last page) instead of `HintedResult`
+- Every result model inherits `HintedResult` from `_helpers.py`, which adds
+  `hints: list[str]`. Each tool builds its hint list once, appends
+  `build_hints(hints)` to the markdown text going into the `TextContent` block,
+  and passes the same list as `hints=` to the result model, so clients that only
+  read `structured_content` still see the guidance
 - Byte values in output are humanized via `human_bytes()` from `_helpers.py`;
   pass `byte_keys=frozenset({...})` to `format_dict`/`format_list` to enable
 - Write tools call `check_write_allowed(ctx.request_context.lifespan_context)`
