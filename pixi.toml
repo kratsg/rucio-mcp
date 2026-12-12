@@ -48,9 +48,10 @@ python = "<3.14,>=3.13"
 python = "<3.15,>=3.14"
 
 [feature.test.dependencies]
-# pytest 9.2 removed _pytest.python.CallSpec2, which the anyio pytest plugin
-# imports at load time, so the plugin fails to load under 9.2
-pytest = ">=9,<9.2"
+pytest = ">=9"
+# anyio's pytest plugin imports _pytest.python.CallSpec2, removed in pytest 9.2;
+# anyio 4.16 is the first release whose plugin supports pytest 9.2
+anyio = ">=4.16"
 pytest-cov = ">=7"
 pytest-asyncio = ">=0.24"
 # starlette.testclient.TestClient hard-requires the real httpx package; unrelated
