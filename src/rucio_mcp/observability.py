@@ -14,6 +14,7 @@ import sys
 import time
 import uuid
 from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, TextIO
 
@@ -31,6 +32,27 @@ log = logging.getLogger("rucio_mcp")
 # The broker's X-Request-ID for the request being served. A ContextVar so tool
 # code and library log calls carry it without passing it around.
 request_id_var: ContextVar[str | None] = ContextVar("request_id", default=None)
+
+
+@dataclass
+class ClientTiming:
+    """Seconds one tool call has spent acquiring its rucio client (None: never did)."""
+
+    seconds: float | None = None
+
+    def add(self, seconds: float) -> None:
+        """Accumulate *seconds*, so several acquisitions in one call sum up."""
+        self.seconds = (self.seconds or 0.0) + seconds
+
+
+# Tool bodies run in a worker thread on a *copy* of the context (see
+# ``tools._helpers.offload``), so a value set there never reaches the event loop
+# code that writes ``tool.call``. A mutable holder placed here before the tool
+# runs is shared by reference with that copy: the thread mutates it and
+# ``LoggingMCPServer`` reads it afterwards.
+client_timing_var: ContextVar[ClientTiming | None] = ContextVar(
+    "client_timing", default=None
+)
 
 
 class JsonFormatter(logging.Formatter):
@@ -121,7 +143,8 @@ class RequestLogMiddleware:
 class LoggingMCPServer(MCPServer):
     """MCPServer that writes one ``tool.call`` log line per tool invocation.
 
-    The line carries the tool name, duration and outcome, never the tool's
+    The line carries the tool name, duration, outcome and (when the tool built a
+    rucio client) ``client_ms``, the time that took, never the tool's
     arguments or result. With ``log_subject`` it also carries the verified
     token's subject; leave it off where the bearer is not a user identity
     (the OIDC bridge's bearer is an opaque Rucio session token).
@@ -138,15 +161,20 @@ class LoggingMCPServer(MCPServer):
         """Run the tool, then log how it went."""
         outcome = "error"
         started = time.perf_counter()
+        client_timing = ClientTiming()
+        reset = client_timing_var.set(client_timing)
         try:
             result = await super().call_tool(name, arguments, context)
             outcome = "error" if getattr(result, "is_error", False) else "success"
         finally:
+            client_timing_var.reset(reset)
             fields: dict[str, Any] = {
                 "tool": name,
                 "duration_ms": round((time.perf_counter() - started) * 1000, 1),
                 "outcome": outcome,
             }
+            if client_timing.seconds is not None:
+                fields["client_ms"] = round(client_timing.seconds * 1000, 1)
             token = get_access_token() if self._log_subject else None
             if token:
                 fields["subject"] = token.client_id

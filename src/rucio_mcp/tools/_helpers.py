@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import functools
 import itertools
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar
 
@@ -13,6 +14,7 @@ from rucio.common.exception import RucioException
 from rucio.common.utils import extract_scope
 
 from rucio_mcp.metrics import TOOL_ERRORS, current_tool_labels
+from rucio_mcp.observability import client_timing_var
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -490,6 +492,15 @@ def format_list(
 
 
 def get_rucio_client(ctx: Any) -> Any:
-    """Return the rucio.Client for the current request via the lifespan factory."""
+    """Return the rucio.Client for the current request via the lifespan factory.
+
+    The time taken is added to the call's ``client_ms`` on the ``tool.call`` line.
+    """
     factory = ctx.request_context.lifespan_context["client_factory"]
-    return factory.get_client(ctx)
+    timing = client_timing_var.get()
+    started = time.perf_counter()
+    try:
+        return factory.get_client(ctx)
+    finally:
+        if timing is not None:
+            timing.add(time.perf_counter() - started)

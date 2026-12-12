@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import logging
+import time
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -20,6 +22,7 @@ from rucio_mcp.observability import (
     RequestLogMiddleware,
     request_id_var,
 )
+from rucio_mcp.tools._helpers import get_rucio_client, offload
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -161,6 +164,20 @@ class TestRequestLogMiddleware:
         assert request_id_var.get() is None
 
 
+class _SlowFactory:
+    def get_client(self, _ctx: Any) -> object:
+        time.sleep(0.05)
+        return object()
+
+
+class _SlowFactoryCtx:
+    """The slice of Context that get_rucio_client reads."""
+
+    request_context = SimpleNamespace(
+        lifespan_context={"client_factory": _SlowFactory()}
+    )
+
+
 class TestLoggingMCPServer:
     """One tool.call line per call, with the outcome of the call and never its payload."""
 
@@ -177,6 +194,15 @@ class TestLoggingMCPServer:
             return CallToolResult(
                 content=[TextContent(type="text", text="no")], is_error=True
             )
+
+        @mcp.tool()
+        async def offloaded_client() -> CallToolResult:
+            @offload
+            def body() -> CallToolResult:
+                get_rucio_client(_SlowFactoryCtx())
+                return CallToolResult(content=[TextContent(type="text", text="ok")])
+
+            return await body()
 
         @mcp.tool()
         async def crashes() -> CallToolResult:
@@ -219,3 +245,20 @@ class TestLoggingMCPServer:
 
         (line,) = json_log.lines()
         assert "subject" not in line
+
+    async def test_offloaded_client_acquisition_is_timed(
+        self, json_log: JsonLog
+    ) -> None:
+        await self._server().call_tool("offloaded_client", {})
+
+        (line,) = json_log.lines()
+        assert line["client_ms"] >= 50
+        assert line["client_ms"] <= line["duration_ms"]
+
+    async def test_no_client_ms_when_no_client_is_built(
+        self, json_log: JsonLog
+    ) -> None:
+        await self._server().call_tool("fine", {"secret": "x"})
+
+        (line,) = json_log.lines()
+        assert "client_ms" not in line
