@@ -48,6 +48,9 @@ jobs:
       - name: Run helm lint
         run: pixi run helm-lint
 
+      - name: Run helm chart tests
+        run: pixi run helm-test
+
   checks:
     name: Check Python ${{ matrix.python-version }} on ${{ matrix.runs-on }}
     runs-on: ${{ matrix.runs-on }}
