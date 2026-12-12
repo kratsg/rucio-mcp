@@ -76,6 +76,7 @@ from rucio_mcp.tools import (
     scopes,
     subscriptions,
 )
+from rucio_mcp.tools._helpers import DEFAULT_MAX_CONCURRENCY, set_max_concurrency
 
 # Tool modules registered on every transport. `ping` and `rules` are registered
 # separately (ping's instructions differ by transport; rules takes `read_only`);
@@ -1022,6 +1023,7 @@ def serve(
     host: str = "127.0.0.1",
     port: int = 8000,
     metrics_port: int = 9001,
+    max_concurrency: int = DEFAULT_MAX_CONCURRENCY,
     sites: list[str] | None = None,
     resource_url: str | None = None,
     shared_secret: str | None = None,
@@ -1036,6 +1038,7 @@ def serve(
     log_level: str = "info",
 ) -> None:
     """Start the MCP server over the selected transport."""
+    set_max_concurrency(max_concurrency)
     if sites is None:
         sites = ["escape"]
 

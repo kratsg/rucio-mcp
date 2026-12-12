@@ -14,6 +14,7 @@ from rucio_mcp.tools._helpers import (
     format_dict,
     format_list,
     get_rucio_client,
+    offload,
     paginate_iter,
 )
 
@@ -91,7 +92,8 @@ def register(mcp: MCPServer) -> None:
             title="List RSEs", read_only_hint=True, open_world_hint=True
         )
     )
-    async def rucio_list_rses(
+    @offload
+    def rucio_list_rses(
         rse_expression: str = "",
         limit: int = 100,
         offset: int = 0,
@@ -158,7 +160,8 @@ def register(mcp: MCPServer) -> None:
             title="List RSE attributes", read_only_hint=True, open_world_hint=True
         )
     )
-    async def rucio_list_rse_attributes(
+    @offload
+    def rucio_list_rse_attributes(
         rse: str,
         *,
         ctx: Context[Any, Any],
@@ -191,7 +194,8 @@ def register(mcp: MCPServer) -> None:
             title="Show RSE storage usage", read_only_hint=True, open_world_hint=True
         )
     )
-    async def rucio_get_rse_usage(
+    @offload
+    def rucio_get_rse_usage(
         rse: str,
         *,
         ctx: Context[Any, Any],
@@ -229,7 +233,8 @@ def register(mcp: MCPServer) -> None:
             title="Show RSE details", read_only_hint=True, open_world_hint=True
         )
     )
-    async def rucio_get_rse(
+    @offload
+    def rucio_get_rse(
         rse: str,
         *,
         ctx: Context[Any, Any],
@@ -265,7 +270,8 @@ def register(mcp: MCPServer) -> None:
             title="Show RSE space limits", read_only_hint=True, open_world_hint=True
         )
     )
-    async def rucio_get_rse_limits(
+    @offload
+    def rucio_get_rse_limits(
         rse: str,
         *,
         ctx: Context[Any, Any],
@@ -312,7 +318,8 @@ def register(mcp: MCPServer) -> None:
             open_world_hint=True,
         )
     )
-    async def rucio_get_rse_protocols(
+    @offload
+    def rucio_get_rse_protocols(
         rse: str,
         *,
         ctx: Context[Any, Any],
@@ -359,7 +366,8 @@ def register(mcp: MCPServer) -> None:
             open_world_hint=True,
         )
     )
-    async def rucio_get_distance(
+    @offload
+    def rucio_get_distance(
         source: str,
         destination: str,
         *,
@@ -409,7 +417,8 @@ def register(mcp: MCPServer) -> None:
             open_world_hint=True,
         )
     )
-    async def rucio_list_transfer_limits(
+    @offload
+    def rucio_list_transfer_limits(
         limit: int = 100,
         offset: int = 0,
         *,

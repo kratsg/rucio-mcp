@@ -53,6 +53,15 @@ def main() -> None:
         help="Port for the Prometheus /metrics endpoint (HTTP transport, default: 9001).",
     )
     serve_parser.add_argument(
+        "--max-concurrency",
+        type=int,
+        default=int(os.environ.get("RUCIO_MCP_MAX_CONCURRENCY", "16")),
+        help=(
+            "Maximum number of tool calls talking to Rucio at once "
+            "(env: RUCIO_MCP_MAX_CONCURRENCY; default: 16)."
+        ),
+    )
+    serve_parser.add_argument(
         "--site",
         action="append",
         dest="sites",
@@ -199,6 +208,7 @@ def main() -> None:
             host=args.host,
             port=args.port,
             metrics_port=args.metrics_port,
+            max_concurrency=args.max_concurrency,
             sites=sites,
             resource_url=args.resource_url,
             shared_secret=args.shared_secret,
