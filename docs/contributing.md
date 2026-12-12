@@ -213,8 +213,10 @@ registered under `--read-only`: their module's `register()` takes a keyword-only
 `if read_only: return` in `tools/rules.py`), and every server builder passes it.
 A test asserts that every tool a read-only server lists carries
 `read_only_hint=True`, so a write tool registered outside that skip fails the
-suite. As defense in depth, write tools also check the `--read-only` flag before
-executing:
+suite. The admin tools (`rucio_approve_rule`, `rucio_deny_rule`) are likewise
+registered only under `--enable-admin-tools`, via `RuleSettings` from
+`tools/_helpers.py`. As defense in depth, write tools also check the
+`--read-only` flag before executing:
 
 ```python
 from rucio_mcp.tools._helpers import check_write_allowed
