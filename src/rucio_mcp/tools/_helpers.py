@@ -71,6 +71,7 @@ def offload(func: Callable[P, T]) -> Callable[P, Awaitable[T]]:
 
     return wrapper
 
+
 DEFAULT_MAX_RULE_COPIES = 2
 DEFAULT_MAX_RULE_LIFETIME = 30 * 24 * 3600  # 30 days, in seconds
 
