@@ -176,7 +176,25 @@ class TestRucioListDidRules:
         assert "rule0" in tool_text(result)
         assert "rule1" in tool_text(result)
         assert "rule2" not in tool_text(result)
-        assert "offset=2" in tool_text(result)
+        assert tool_text(result).startswith(
+            "Showing 1\u20132 (more available; pass offset=2 for the next page)"
+        )
+        assert result.structured_content is not None
+        assert result.structured_content["truncated"] is True
+
+    async def test_banner_when_all_results(
+        self,
+        registered_tools: dict[str, Callable[..., Awaitable[CallToolResult]]],
+        mock_ctx: MagicMock,
+        mock_rucio_client: MagicMock,
+        tool_text: Callable[[CallToolResult], str],
+    ) -> None:
+        mock_rucio_client.list_did_rules.return_value = iter(
+            [{"id": f"rule{i}", "state": "OK"} for i in range(2)]
+        )
+        fn = registered_tools["rucio_list_did_rules"]
+        result = await fn("mc16_13TeV:some.dataset", limit=5, ctx=mock_ctx)
+        assert tool_text(result).startswith("Showing 1\u20132 (all results)")
 
     async def test_does_not_materialize_full_iterator(
         self,

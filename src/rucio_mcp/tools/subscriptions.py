@@ -90,7 +90,7 @@ def register(mcp: MCPServer) -> None:
                 name=name or None,
                 account=account or None,
             )
-            results, footer = paginate_iter(it, limit=limit, offset=offset)
+            results, banner, has_more = paginate_iter(it, limit=limit, offset=offset)
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
 
@@ -115,14 +115,14 @@ def register(mcp: MCPServer) -> None:
                 )
             ]
         )
-        text = format_list(results) + footer + hints
+        text = banner + format_list(results) + hints
         payload = RucioListSubscriptionsResult(
             name=name,
             account=account,
             subscriptions=results,
             offset=offset,
             limit=limit,
-            truncated=bool(footer),
+            truncated=has_more,
         )
         return CallToolResult(
             content=[TextContent(type="text", text=text)],
@@ -154,7 +154,7 @@ def register(mcp: MCPServer) -> None:
         client = get_rucio_client(ctx)
         try:
             it = client.list_subscription_rules(account, name)
-            results, footer = paginate_iter(it, limit=limit, offset=offset)
+            results, banner, has_more = paginate_iter(it, limit=limit, offset=offset)
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
 
@@ -178,14 +178,14 @@ def register(mcp: MCPServer) -> None:
         hints = build_hints(
             ["Use `rucio_get_replication_rule <rule_id>` to see full details of a rule"]
         )
-        text = format_list(results, include_keys=RULE_LIST_KEYS) + footer + hints
+        text = banner + format_list(results, include_keys=RULE_LIST_KEYS) + hints
         payload = RucioListSubscriptionRulesResult(
             account=account,
             name=name,
             rules=[RucioSubscriptionRule(**r) for r in results],
             offset=offset,
             limit=limit,
-            truncated=bool(footer),
+            truncated=has_more,
         )
         return CallToolResult(
             content=[TextContent(type="text", text=text)],

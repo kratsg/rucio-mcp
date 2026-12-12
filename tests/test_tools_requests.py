@@ -175,7 +175,7 @@ class TestRucioListRequestsHistory:
         fn = registered_tools["rucio_list_requests_history"]
         await fn("SRC", "DST", "DONE", limit=50, offset=10, ctx=mock_ctx)
         mock_rucio_client.list_requests_history.assert_called_once_with(
-            "SRC", "DST", "D", offset=10, limit=50
+            "SRC", "DST", "D", offset=10, limit=51
         )
 
     async def test_no_history(
@@ -204,3 +204,58 @@ class TestRucioListRequestsHistory:
         result = await fn("SRC", "DST", "DONE", ctx=mock_ctx)
         assert tool_text(result).startswith("Error:")
         assert result.is_error is True
+
+
+class TestRequestsPaginationBanner:
+    async def test_list_requests_banner_when_more(
+        self,
+        registered_tools: dict[str, Callable[..., Awaitable[CallToolResult]]],
+        mock_ctx: MagicMock,
+        mock_rucio_client: MagicMock,
+        tool_text: Callable[[CallToolResult], str],
+    ) -> None:
+        mock_rucio_client.list_requests.return_value = iter(
+            [{"id": f"req{i}", "state": "SUBMITTED"} for i in range(3)]
+        )
+        fn = registered_tools["rucio_list_requests"]
+        result = await fn("SRC", "DST", "SUBMITTED", limit=2, ctx=mock_ctx)
+        assert tool_text(result).startswith(
+            "Showing 1\N{EN DASH}2 (more available; pass offset=2 for the next page)"
+        )
+        assert result.structured_content is not None
+        assert result.structured_content["truncated"] is True
+
+    async def test_history_banner_when_more_and_requests_extra_record(
+        self,
+        registered_tools: dict[str, Callable[..., Awaitable[CallToolResult]]],
+        mock_ctx: MagicMock,
+        mock_rucio_client: MagicMock,
+        tool_text: Callable[[CallToolResult], str],
+    ) -> None:
+        mock_rucio_client.list_requests_history.return_value = iter(
+            [{"id": f"req{i}", "state": "DONE"} for i in range(3)]
+        )
+        fn = registered_tools["rucio_list_requests_history"]
+        result = await fn("SRC", "DST", "DONE", limit=2, offset=4, ctx=mock_ctx)
+        assert tool_text(result).startswith(
+            "Showing 5\N{EN DASH}6 (more available; pass offset=6 for the next page)"
+        )
+        assert "req2" not in tool_text(result)
+        assert result.structured_content is not None
+        assert result.structured_content["truncated"] is True
+
+    async def test_history_banner_when_all(
+        self,
+        registered_tools: dict[str, Callable[..., Awaitable[CallToolResult]]],
+        mock_ctx: MagicMock,
+        mock_rucio_client: MagicMock,
+        tool_text: Callable[[CallToolResult], str],
+    ) -> None:
+        mock_rucio_client.list_requests_history.return_value = iter(
+            [{"id": "req0", "state": "DONE"}, {"id": "req1", "state": "DONE"}]
+        )
+        fn = registered_tools["rucio_list_requests_history"]
+        result = await fn("SRC", "DST", "DONE", limit=2, ctx=mock_ctx)
+        assert tool_text(result).startswith("Showing 1\N{EN DASH}2 (all results)")
+        assert result.structured_content is not None
+        assert result.structured_content["truncated"] is False

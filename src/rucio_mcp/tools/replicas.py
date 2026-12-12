@@ -141,7 +141,7 @@ def register(mcp: MCPServer) -> None:
         client = get_rucio_client(ctx)
         try:
             it = client.list_replicas(parsed, **kwargs)
-            results, footer = paginate_iter(it, limit=limit, offset=offset)
+            results, banner, has_more = paginate_iter(it, limit=limit, offset=offset)
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
 
@@ -160,13 +160,13 @@ def register(mcp: MCPServer) -> None:
         hints = build_hints(
             ["Use `rucio_list_dataset_replicas <did>` for a summary view per RSE"]
         )
-        text = _format_file_replicas(results) + footer + hints
+        text = banner + _format_file_replicas(results) + hints
         payload = RucioListReplicasResult(
             dids=did_list,
             replicas=results,
             offset=offset,
             limit=limit,
-            truncated=bool(footer),
+            truncated=has_more,
         )
         return CallToolResult(
             content=[TextContent(type="text", text=text)],
@@ -221,7 +221,9 @@ def register(mcp: MCPServer) -> None:
                     )
 
         try:
-            page, footer = paginate_iter(_child_replicas(), limit=limit, offset=offset)
+            page, banner, has_more = paginate_iter(
+                _child_replicas(), limit=limit, offset=offset
+            )
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
 
@@ -245,16 +247,16 @@ def register(mcp: MCPServer) -> None:
             ]
         )
         text = (
-            format_list(
+            banner
+            + format_list(
                 page,
                 include_keys=_DATASET_REPLICA_KEYS,
                 byte_keys=_DATASET_REPLICA_BYTE_KEYS,
             )
-            + footer
             + hints
         )
         payload = RucioListContainerReplicasResult(
-            did=did, replicas=page, offset=offset, limit=limit, truncated=bool(footer)
+            did=did, replicas=page, offset=offset, limit=limit, truncated=has_more
         )
         return CallToolResult(
             content=[TextContent(type="text", text=text)],
@@ -296,7 +298,7 @@ def register(mcp: MCPServer) -> None:
         client = get_rucio_client(ctx)
         try:
             it = client.list_dataset_replicas(scope, name, deep=deep)
-            page, footer = paginate_iter(it, limit=limit, offset=offset)
+            page, banner, has_more = paginate_iter(it, limit=limit, offset=offset)
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
 
@@ -326,16 +328,16 @@ def register(mcp: MCPServer) -> None:
             ]
         )
         text = (
-            format_list(
+            banner
+            + format_list(
                 page,
                 include_keys=_DATASET_REPLICA_KEYS,
                 byte_keys=_DATASET_REPLICA_BYTE_KEYS,
             )
-            + footer
             + hints
         )
         payload = RucioListDatasetReplicasResult(
-            did=did, replicas=page, offset=offset, limit=limit, truncated=bool(footer)
+            did=did, replicas=page, offset=offset, limit=limit, truncated=has_more
         )
         return CallToolResult(
             content=[TextContent(type="text", text=text)],

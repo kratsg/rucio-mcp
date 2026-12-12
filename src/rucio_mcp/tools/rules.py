@@ -192,7 +192,7 @@ def register(mcp: MCPServer, *, read_only: bool) -> None:
         client = get_rucio_client(ctx)
         try:
             it = client.list_did_rules(scope, name)
-            results, footer = paginate_iter(it, limit=limit, offset=offset)
+            results, banner, has_more = paginate_iter(it, limit=limit, offset=offset)
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
 
@@ -210,12 +210,14 @@ def register(mcp: MCPServer, *, read_only: bool) -> None:
             ]
         )
         text = (
-            format_list(results, include_keys=RULE_LIST_KEYS, byte_keys=_RULE_BYTE_KEYS)
-            + footer
+            banner
+            + format_list(
+                results, include_keys=RULE_LIST_KEYS, byte_keys=_RULE_BYTE_KEYS
+            )
             + hints
         )
         payload = RucioListDidRulesResult(
-            did=did, rules=results, offset=offset, limit=limit, truncated=bool(footer)
+            did=did, rules=results, offset=offset, limit=limit, truncated=has_more
         )
         return CallToolResult(
             content=[TextContent(type="text", text=text)],
@@ -326,7 +328,7 @@ def register(mcp: MCPServer, *, read_only: bool) -> None:
         client = get_rucio_client(ctx)
         try:
             it = client.list_replication_rule_full_history(scope, name)
-            page, footer = paginate_iter(it, limit=limit, offset=offset)
+            page, banner, has_more = paginate_iter(it, limit=limit, offset=offset)
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
 
@@ -343,9 +345,9 @@ def register(mcp: MCPServer, *, read_only: bool) -> None:
                 f"Use `rucio_list_did_rules {did}` to see the current active rules for this DID"
             ]
         )
-        text = format_list(page) + footer + hints
+        text = banner + format_list(page) + hints
         payload = RucioListRuleHistoryResult(
-            did=did, history=page, offset=offset, limit=limit, truncated=bool(footer)
+            did=did, history=page, offset=offset, limit=limit, truncated=has_more
         )
         return CallToolResult(
             content=[TextContent(type="text", text=text)],
@@ -390,7 +392,7 @@ def register(mcp: MCPServer, *, read_only: bool) -> None:
         client = get_rucio_client(ctx)
         try:
             it = client.list_replication_rules(filters=filters)
-            results, footer = paginate_iter(it, limit=limit, offset=offset)
+            results, banner, has_more = paginate_iter(it, limit=limit, offset=offset)
         except Exception as exc:  # noqa: BLE001
             return classify_error(exc)
 
@@ -413,8 +415,10 @@ def register(mcp: MCPServer, *, read_only: bool) -> None:
             ]
         )
         text = (
-            format_list(results, include_keys=RULE_LIST_KEYS, byte_keys=_RULE_BYTE_KEYS)
-            + footer
+            banner
+            + format_list(
+                results, include_keys=RULE_LIST_KEYS, byte_keys=_RULE_BYTE_KEYS
+            )
             + hints
         )
         payload = RucioListReplicationRulesResult(
@@ -423,7 +427,7 @@ def register(mcp: MCPServer, *, read_only: bool) -> None:
             rules=results,
             offset=offset,
             limit=limit,
-            truncated=bool(footer),
+            truncated=has_more,
         )
         return CallToolResult(
             content=[TextContent(type="text", text=text)],
