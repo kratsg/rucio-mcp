@@ -17,6 +17,7 @@ from rucio_mcp.tools._helpers import (
     error_result,
     format_list,
     get_rucio_client,
+    get_scopes,
     offload,
     paginate_iter,
     parse_did,
@@ -125,7 +126,7 @@ def register(mcp: MCPServer) -> None:
         parsed = []
         for did in did_list:
             try:
-                scope, name = parse_did(did)
+                scope, name = parse_did(did, scopes=get_scopes(ctx))
             except ValueError as exc:
                 return error_result(str(exc))
             parsed.append({"scope": scope, "name": name})
@@ -202,7 +203,7 @@ def register(mcp: MCPServer) -> None:
             offset: Number of RSE rows to skip for pagination.
         """
         try:
-            scope, name = parse_did(did)
+            scope, name = parse_did(did, scopes=get_scopes(ctx))
         except ValueError as exc:
             return error_result(str(exc))
 
@@ -291,7 +292,7 @@ def register(mcp: MCPServer) -> None:
             offset: Number of RSEs to skip for pagination.
         """
         try:
-            scope, name = parse_did(did)
+            scope, name = parse_did(did, scopes=get_scopes(ctx))
         except ValueError as exc:
             return error_result(str(exc))
 

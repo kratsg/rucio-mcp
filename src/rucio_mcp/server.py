@@ -301,6 +301,22 @@ def ping_server(site: str = "escape", rucio_cfg: Path | None = None) -> None:
     sys.stdout.write("status: ok\n")
 
 
+def _prefetch_scopes(client: Client) -> list[str] | None:
+    """Fetch the server's scope list once, for policy packages that need it.
+
+    Forwarded to ``extract_scope`` (e.g. Belle II's policy package).  Returns
+    ``None`` on failure so scope extraction falls back to the site defaults.
+    """
+    try:
+        return list(client.list_scopes())
+    except Exception:  # noqa: BLE001
+        sys.stderr.write(
+            "warning: could not pre-fetch scopes; scope extraction will use"
+            " site defaults\n"
+        )
+        return None
+
+
 def _make_stdio_mcp(
     read_only: bool = False, site_name: str = "escape"
 ) -> _InstrumentedFastMCP:
@@ -317,9 +333,14 @@ def _make_stdio_mcp(
           - RUCIO_CONFIG     (direct path to rucio.cfg)
           - X509_USER_PROXY  (path to proxy cert when RUCIO_AUTH_TYPE=x509_proxy)
         """
-        factory = EnvBasedClientFactory(client=Client())
+        client = Client()
+        factory = EnvBasedClientFactory(client=client)
         try:
-            yield {"client_factory": factory, "read_only": read_only}
+            yield {
+                "client_factory": factory,
+                "read_only": read_only,
+                "scopes": _prefetch_scopes(client),
+            }
         finally:
             factory.close()
 
@@ -378,7 +399,7 @@ def _make_site_mcp(
     ) -> AsyncGenerator[dict[str, Any], None]:
         factory = BearerTokenClientFactory(cache=cache, cfg=cfg)
         try:
-            yield {"client_factory": factory, "read_only": read_only}
+            yield {"client_factory": factory, "read_only": read_only, "scopes": None}
         finally:
             factory.close()
 
@@ -430,9 +451,14 @@ def _make_shared_secret_mcp(
 
     @asynccontextmanager
     async def _lifespan(_server: MCPServer) -> AsyncGenerator[dict[str, Any], None]:
-        factory = EnvBasedClientFactory(client=Client())
+        client = Client()
+        factory = EnvBasedClientFactory(client=client)
         try:
-            yield {"client_factory": factory, "read_only": read_only}
+            yield {
+                "client_factory": factory,
+                "read_only": read_only,
+                "scopes": _prefetch_scopes(client),
+            }
         finally:
             factory.close()
 
@@ -492,7 +518,7 @@ def _make_broker_mcp(
     async def _lifespan(_server: MCPServer) -> AsyncGenerator[dict[str, Any], None]:
         factory = BrokerProxyClientFactory(proxy_client, cfg=cfg)
         try:
-            yield {"client_factory": factory, "read_only": read_only}
+            yield {"client_factory": factory, "read_only": read_only, "scopes": None}
         finally:
             factory.close()
 
