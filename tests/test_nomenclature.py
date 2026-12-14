@@ -23,3 +23,23 @@ class TestLoadNomenclature:
         text = load_nomenclature("nomenclature/atlas.md")
         assert text is not None
         assert "scope:name" in text
+
+    def test_cms_returns_nonempty_markdown(self) -> None:
+        text = load_nomenclature("nomenclature/cms.md")
+        assert text is not None
+        assert len(text) > 100
+
+    def test_cms_contains_path_convention(self) -> None:
+        text = load_nomenclature("nomenclature/cms.md")
+        assert text is not None
+        assert "/PrimaryDataset/ProcessedDataset/DataTier" in text
+
+    def test_cms_contains_scope_name_format(self) -> None:
+        text = load_nomenclature("nomenclature/cms.md")
+        assert text is not None
+        assert "scope:name" in text
+
+    def test_cms_is_flagged_as_draft(self) -> None:
+        text = load_nomenclature("nomenclature/cms.md")
+        assert text is not None
+        assert "community draft" in text.lower()
