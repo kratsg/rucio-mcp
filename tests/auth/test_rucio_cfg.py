@@ -126,6 +126,17 @@ class TestRucioCfgFromPath:
         assert cfg.rucio_host == "https://cms-rucio.cern.ch"
         assert cfg.oidc_audience == "rucio"
 
+    def test_load_bundled_escape_cfg(self) -> None:
+        """Bundled escape.cfg targets the EOSC Federation lake, no default account."""
+        p = Path(str(_pkg_files("rucio_mcp.data").joinpath("escape.cfg")))
+        cfg = RucioCfg.from_path(p)
+        assert cfg.auth_type == "oidc"
+        assert cfg.rucio_host == "https://eosc-server.rucioit.cern.ch"
+        assert cfg.auth_host == "https://eosc-auth.rucioit.cern.ch"
+        assert cfg.oidc_audience == "rucio"
+        assert cfg.oidc_issuer == "escape"
+        assert not cfg.account
+
     def test_load_bundled_dune_cfg(self) -> None:
         """Bundled dune.cfg uses FNAL/CILogon with WLCG standard audience."""
         p = Path(str(_pkg_files("rucio_mcp.data").joinpath("dune.cfg")))
