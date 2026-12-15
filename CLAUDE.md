@@ -77,7 +77,9 @@ https://github.com/kratsg/rucio-mcp/issues/33.
 5. JS in `/bridge` polls `/bridge/status`; when done, redirects to
    `redirect_uri?code=…&state=…`
 6. MCP client exchanges the code at `/token` → gets
-   `{access_token: <rucio token>}`
+   `{access_token: <rucio token>, refresh_token, expires_in: <exp - now - 600>}`;
+   a `refresh_token` grant calls rucio `/auth/oidc_refresh`, which renews only
+   near expiry (see docs/rucio-oauth-bridge.md "Token refresh")
 7. All subsequent MCP requests carry `Authorization: Bearer <rucio token>`;
    `BearerTokenClientFactory` injects it via `TokenInjectedClient`
 

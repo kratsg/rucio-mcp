@@ -24,6 +24,7 @@ from pydantic import AnyUrl
 from rucio_mcp.auth import bridge_provider as _bp
 from rucio_mcp.auth.bridge_provider import (
     _DEFAULT_EXPIRES_IN,
+    _REFRESH_MARGIN,
     BridgePoller,
     RucioBridgeProvider,
     _authorize_redirect_uri,
@@ -573,7 +574,8 @@ class TestExchangeAuthorizationCode:
         assert isinstance(token, OAuthToken)
         assert token.access_token == "rucio-session-tok"
         assert token.token_type == "Bearer"
-        assert token.refresh_token is None
+        assert token.refresh_token is not None
+        assert token.refresh_token.startswith("rucio-mcp-rt1.")
 
     async def test_raises_on_missing_session(
         self, provider: RucioBridgeProvider, client_info: OAuthClientInformationFull
@@ -632,19 +634,126 @@ class TestLoadAccessToken:
         assert result is not None
 
 
+def _jwt(exp_in: int) -> str:
+    """An unsigned JWT-shaped token expiring *exp_in* seconds from now."""
+    claims = {"exp": int(time.time()) + exp_in, "sub": "u"}
+    body = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
+    return f"h.{body}.s"
+
+
+async def _login(
+    provider: RucioBridgeProvider,
+    client_info: OAuthClientInformationFull,
+    rucio_token: str,
+    *,
+    account: str = "",
+) -> OAuthToken:
+    session = _make_session("s-rt")
+    session.account = account
+    provider.store.put(session)
+    provider.store.mark_done("s-rt", rucio_token=rucio_token, auth_code="code-rt")
+    auth_code = AuthorizationCode(
+        code="code-rt",
+        scopes=session.scopes,
+        expires_at=time.time() + 300,
+        client_id=session.client_id,
+        code_challenge="challenge-abc",
+        redirect_uri=AnyUrl("http://localhost:1234/callback"),
+        redirect_uri_provided_explicitly=True,
+    )
+    return await provider.exchange_authorization_code(client_info, auth_code)
+
+
 class TestRefreshAndRevoke:
-    async def test_load_refresh_token_returns_none(
+    async def test_load_refresh_token_rejects_foreign_tokens(
         self, provider: RucioBridgeProvider, client_info: OAuthClientInformationFull
     ) -> None:
-        result = await provider.load_refresh_token(client_info, "any-token")
-        assert result is None
+        assert await provider.load_refresh_token(client_info, "any-token") is None
+        assert (
+            await provider.load_refresh_token(client_info, "rucio-mcp-rt1.!!notb64")
+            is None
+        )
 
-    async def test_exchange_refresh_token_raises(
+    async def test_expires_in_reported_early(
+        self, provider: RucioBridgeProvider, client_info: OAuthClientInformationFull
+    ) -> None:
+        token = await _login(provider, client_info, _jwt(3600))
+        assert token.expires_in is not None
+        assert 2990 <= token.expires_in <= 3000  # 3600 - 600 margin
+
+    async def test_refresh_token_round_trips(
+        self, provider: RucioBridgeProvider, client_info: OAuthClientInformationFull
+    ) -> None:
+        token = await _login(provider, client_info, _jwt(3600), account="alice")
+        assert token.refresh_token is not None
+        rt = await provider.load_refresh_token(client_info, token.refresh_token)
+        assert rt is not None
+        assert rt.client_id == "mcp-client-abc"
+
+    async def test_exchange_refresh_token_returns_renewed_token(
+        self,
+        provider: RucioBridgeProvider,
+        client_info: OAuthClientInformationFull,
+        mock_poller: AsyncMock,
+    ) -> None:
+        old, new = _jwt(600), _jwt(3600)
+        token = await _login(provider, client_info, old, account="alice")
+        assert token.refresh_token is not None
+        mock_poller.refresh_token.return_value = new
+        rt = await provider.load_refresh_token(client_info, token.refresh_token)
+        assert rt is not None
+        renewed = await provider.exchange_refresh_token(client_info, rt, [])
+        mock_poller.refresh_token.assert_awaited_once_with(old, account="alice")
+        assert renewed.access_token == new
+        assert renewed.refresh_token is not None
+        assert renewed.refresh_token != token.refresh_token
+        # the new refresh token carries the new rucio token
+        rt2 = await provider.load_refresh_token(client_info, renewed.refresh_token)
+        assert rt2 is not None
+        mock_poller.refresh_token.return_value = new
+        await provider.exchange_refresh_token(client_info, rt2, [])
+        mock_poller.refresh_token.assert_awaited_with(new, account="alice")
+
+    async def test_exchange_refresh_token_without_account_sends_none(
+        self,
+        provider: RucioBridgeProvider,
+        client_info: OAuthClientInformationFull,
+        mock_poller: AsyncMock,
+    ) -> None:
+        old = _jwt(600)
+        token = await _login(provider, client_info, old)
+        assert token.refresh_token is not None
+        mock_poller.refresh_token.return_value = (
+            old  # too early: rucio returns it unchanged
+        )
+        rt = await provider.load_refresh_token(client_info, token.refresh_token)
+        assert rt is not None
+        renewed = await provider.exchange_refresh_token(client_info, rt, [])
+        mock_poller.refresh_token.assert_awaited_once_with(old, account=None)
+        assert renewed.access_token == old
+
+    async def test_exchange_refresh_token_declined_is_invalid_grant(
+        self,
+        provider: RucioBridgeProvider,
+        client_info: OAuthClientInformationFull,
+        mock_poller: AsyncMock,
+    ) -> None:
+        token = await _login(provider, client_info, _jwt(-10))
+        assert token.refresh_token is not None
+        mock_poller.refresh_token.return_value = None  # expired: rucio sends no token
+        rt = await provider.load_refresh_token(client_info, token.refresh_token)
+        assert rt is not None
+        with pytest.raises(TokenError) as exc_info:
+            await provider.exchange_refresh_token(client_info, rt, [])
+        assert exc_info.value.error == "invalid_grant"
+
+    async def test_exchange_unknown_refresh_token_is_invalid_grant(
         self, provider: RucioBridgeProvider, client_info: OAuthClientInformationFull
     ) -> None:
         rt = RefreshToken(token="rt", client_id="c", scopes=[])
-        with pytest.raises(TokenError):
+        with pytest.raises(TokenError) as exc_info:
             await provider.exchange_refresh_token(client_info, rt, [])
+        assert exc_info.value.error == "invalid_grant"
 
     async def test_revoke_token_is_noop(self, provider: RucioBridgeProvider) -> None:
         token = AccessToken(token="tok", client_id="c", scopes=[])
@@ -777,7 +886,8 @@ class TestExchangeAuthorizationCodeExpiresIn:
         token = await provider.exchange_authorization_code(client_info, auth_code)
         assert token.access_token == rucio_token
         assert token.expires_in is not None
-        assert 3595 <= token.expires_in <= 3600
+        # reported _REFRESH_MARGIN early, so the client refreshes inside rucio's window
+        assert 3595 - _REFRESH_MARGIN <= token.expires_in <= 3600 - _REFRESH_MARGIN
 
     async def test_expires_in_opaque_token_uses_default(
         self, provider: RucioBridgeProvider, client_info: OAuthClientInformationFull
@@ -798,4 +908,4 @@ class TestExchangeAuthorizationCodeExpiresIn:
             redirect_uri_provided_explicitly=True,
         )
         token = await provider.exchange_authorization_code(client_info, auth_code)
-        assert token.expires_in == _DEFAULT_EXPIRES_IN
+        assert token.expires_in == _DEFAULT_EXPIRES_IN - _REFRESH_MARGIN
