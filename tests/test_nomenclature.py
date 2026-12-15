@@ -37,10 +37,5 @@ class TestLoadNomenclature:
         assert "CERN-EOS-DISK" in text
         assert "Experiment_Institute_Project" not in text
 
-    def test_escape_is_flagged_as_unverified_draft(self) -> None:
-        text = load_nomenclature("nomenclature/escape.md")
-        assert text is not None
-        assert "pending verification" in text
-
     def test_escape_preset_points_at_nomenclature_resource(self) -> None:
         assert PRESETS["escape"].nomenclature_resource == "nomenclature/escape.md"

@@ -1,14 +1,5 @@
 # ESCAPE data lake nomenclature
 
-!!! warning
-
-    Community draft, pending verification by the data lake operators. The
-    ESCAPE data lake runs inside the EOSC Federation (CERN EOSC Node) and uses
-    the EOSC AAI (`eosc-auth.cern.ch`) for login. It replaces the earlier
-    ESCAPE data lake that used the ESCAPE IAM. The lake has no single strict
-    naming scheme. This page records what the operators use today. Always
-    check the live lists with the tools named below.
-
 ## Data Identifiers (DIDs)
 
 Rucio identifies data as `scope:name`, for example `SPN01:tumour` (a dataset). A
