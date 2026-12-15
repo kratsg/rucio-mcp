@@ -10,7 +10,9 @@ Flow:
   /bridge page     → user opens the rucio IdP URL in browser, logs in
   _bg_poll()       → receives X-Rucio-Auth-Token, mints local auth_code
   /bridge/status   → JS polls until status=done, redirects to redirect_uri
-  /token exchange  → returns rucio session token as access_token (passthrough)
+  /token exchange  → returns rucio session token as access_token (passthrough),
+                     plus a refresh token wrapping it
+  /token refresh   → GET rucio /auth/oidc_refresh → new rucio session token
   MCP tool calls   → bearer = rucio session token → TokenInjectedClient
 """
 
@@ -25,7 +27,7 @@ import secrets
 import threading
 import time
 from collections import OrderedDict
-from typing import Protocol, runtime_checkable
+from typing import Protocol, cast, runtime_checkable
 from urllib.parse import parse_qs, urlparse
 
 from mcp.server.auth.provider import (
@@ -58,6 +60,20 @@ _authorize_redirect_uri: contextvars.ContextVar[str | None] = contextvars.Contex
 
 _DEFAULT_EXPIRES_IN = 3600  # fallback when token is opaque or has no exp claim
 
+# Rucio renews a session token only in the last part of its life, and never
+# after it has expired (see RucioOidcPoller.refresh_token). The access token's
+# expires_in is reported this many seconds early, so an MCP client that
+# refreshes at (or a few minutes before) the reported expiry lands inside
+# Rucio's renewal window rather than after the token is dead.
+_REFRESH_MARGIN = 600
+
+# Refresh tokens are self-contained: a prefix and base64url JSON holding the
+# client_id, rucio account, scopes and the current rucio session token. They
+# grant nothing the access token does not: anyone holding the rucio token can
+# call /auth/oidc_refresh directly. Self-contained means no server-side state,
+# so refresh keeps working across restarts and replicas.
+_REFRESH_TOKEN_PREFIX = "rucio-mcp-rt1."
+
 # Bounds on the resolved-CIMD-client cache: a TTL caps staleness of rotated CIMD
 # documents, and a size cap prevents an attacker filling memory with distinct
 # client_id URL paths (one domain, unlimited paths).
@@ -82,6 +98,37 @@ def _jwt_expires_in(token: str) -> int:
         return _DEFAULT_EXPIRES_IN
 
 
+def _access_expires_in(token: str) -> int:
+    """Seconds to report as the access token's lifetime: the JWT's, minus the refresh margin."""
+    return max(_jwt_expires_in(token) - _REFRESH_MARGIN, 0)
+
+
+def _encode_refresh_token(
+    *, client_id: str, account: str, scopes: list[str], rucio_token: str
+) -> str:
+    payload = {"c": client_id, "a": account, "s": scopes, "t": rucio_token}
+    raw = _json.dumps(payload, separators=(",", ":")).encode()
+    return _REFRESH_TOKEN_PREFIX + base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def _decode_refresh_token(refresh_token: str) -> dict[str, object] | None:
+    """Return the refresh token's payload, or ``None`` if it is not one of ours."""
+    if not refresh_token.startswith(_REFRESH_TOKEN_PREFIX):
+        return None
+    body = refresh_token[len(_REFRESH_TOKEN_PREFIX) :]
+    try:
+        payload = _json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+    except Exception:  # noqa: BLE001
+        return None
+    if not isinstance(payload, dict) or not all(
+        isinstance(payload.get(k), str) for k in ("c", "a", "t")
+    ):
+        return None
+    if not isinstance(payload.get("s"), list):
+        return None
+    return payload
+
+
 @runtime_checkable
 class BridgePoller(Protocol):
     """Structural protocol for rucio auth-polling back-ends.
@@ -99,6 +146,11 @@ class BridgePoller(Protocol):
         self, polling_url: str, *, account: str | None = None, timeout: float = 180.0
     ) -> str:
         """Poll until a rucio session token is available and return it."""
+
+    async def refresh_token(
+        self, token: str, *, account: str | None = None
+    ) -> str | None:
+        """Ask rucio to renew *token*; return the token it sends back, or ``None``."""
 
 
 class RucioBridgeProvider:
@@ -342,6 +394,8 @@ class RucioBridgeProvider:
 
         The session is popped atomically so the authorization code is single-use
         (OAuth 2.1): a captured/replayed ``/token`` request finds nothing.
+        ``expires_in`` is reported ``_REFRESH_MARGIN`` early and a refresh token
+        is issued, so the client can renew inside Rucio's renewal window.
         """
         session = self.store.pop_by_auth_code(authorization_code.code)
         if session is None or session.rucio_token is None:
@@ -349,13 +403,18 @@ class RucioBridgeProvider:
                 error="invalid_grant",
                 error_description="Authorization code not found or expired",
             )
-        expires_in = _jwt_expires_in(session.rucio_token)
+        expires_in = _access_expires_in(session.rucio_token)
         _log.debug("exchange_authorization_code: expires_in=%ds", expires_in)
         return OAuthToken(
             access_token=session.rucio_token,
             token_type="Bearer",
             expires_in=expires_in,
-            refresh_token=None,
+            refresh_token=_encode_refresh_token(
+                client_id=session.client_id,
+                account=session.account,
+                scopes=session.scopes,
+                rucio_token=session.rucio_token,
+            ),
         )
 
     # ------------------------------------------------------------------
@@ -377,21 +436,63 @@ class RucioBridgeProvider:
         )
 
     async def load_refresh_token(
-        self, _client: OAuthClientInformationFull, _refresh_token: str
+        self, _client: OAuthClientInformationFull, refresh_token: str
     ) -> RefreshToken | None:
-        """Refresh tokens are not issued in v1; always returns None."""
-        return None
+        """Decode a refresh token issued by this server; ``None`` if it is not one.
+
+        The SDK then checks that its client_id matches the requesting client.
+        """
+        payload = _decode_refresh_token(refresh_token)
+        if payload is None:
+            return None
+        return RefreshToken(
+            token=refresh_token,
+            client_id=str(payload["c"]),
+            scopes=[str(s) for s in cast("list[object]", payload["s"])],
+            expires_at=None,
+        )
 
     async def exchange_refresh_token(
         self,
         _client: OAuthClientInformationFull,
-        _refresh_token: RefreshToken,
+        refresh_token: RefreshToken,
         _scopes: list[str],
     ) -> OAuthToken:
-        """Refresh tokens are not supported; always raises."""
-        raise TokenError(
-            error="unsupported_grant_type",
-            error_description="Refresh tokens are not supported; re-authenticate",
+        """Renew the rucio session token through rucio's /auth/oidc_refresh.
+
+        Rucio may return the same token (too early to renew), a new one, or
+        none (the token expired, or its refresh grant ran out). None is
+        ``invalid_grant``: the client has to authenticate again.
+        """
+        payload = _decode_refresh_token(refresh_token.token)
+        if payload is None:
+            raise TokenError(
+                error="invalid_grant", error_description="Unknown refresh token"
+            )
+        account = str(payload["a"])
+        new_token = await self._poller.refresh_token(
+            str(payload["t"]), account=account or None
+        )
+        if new_token is None:
+            BRIDGE_AUTH.labels(site=self._site_name, outcome="refresh_failed").inc()
+            raise TokenError(
+                error="invalid_grant",
+                error_description=(
+                    "Rucio did not renew the session token (it expired, or its "
+                    "refresh grant ran out); re-authenticate"
+                ),
+            )
+        BRIDGE_AUTH.labels(site=self._site_name, outcome="refreshed").inc()
+        return OAuthToken(
+            access_token=new_token,
+            token_type="Bearer",
+            expires_in=_access_expires_in(new_token),
+            refresh_token=_encode_refresh_token(
+                client_id=refresh_token.client_id,
+                account=account,
+                scopes=refresh_token.scopes,
+                rucio_token=new_token,
+            ),
         )
 
     async def revoke_token(self, token: AccessToken | RefreshToken) -> None:
