@@ -245,7 +245,7 @@ or `%APPDATA%\Claude\claude_desktop_config.json` (Windows).
 
 ## HTTP mode (multi-user, OIDC)
 
-For sites that support OIDC (e.g. the ESCAPE Virtual Research Environment),
+For sites that support OIDC (e.g. the ESCAPE data lake in the EOSC Federation),
 rucio-mcp can run as a hosted OAuth 2.1 Authorization Server proxy — one server
 for many users with no IAM registration required:
 

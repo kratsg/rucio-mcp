@@ -153,6 +153,14 @@ Add the server to Claude Desktop
 }
 ```
 
+In HTTP mode the `escape` preset sets no default account. If your login matches
+more than one account, give the account as `?account=<name>` on the resource URL
+when the client logs in (for example
+`https://rucio-mcp.example.com/site/escape/?account=<name>`). A wrong name fails
+with HTTP 401. Known limit: `?account=` is used only at login. It is not stored
+with the token. Tools that default to your own account therefore need the
+`account` argument, or the `X-Rucio-Account` request header, on each call.
+
 Note the `/site/{name}/` suffix — each site has its own OAuth metadata endpoint
 at `{url}.well-known/oauth-authorization-server`.
 

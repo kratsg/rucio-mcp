@@ -97,8 +97,9 @@ PRESETS: dict[str, Preset] = {
     ),
     "escape": Preset(
         name="escape",
-        description="ESCAPE Virtual Research Environment at CERN (OIDC — stdio and HTTP mode)",
+        description="ESCAPE data lake in the EOSC Federation (OIDC — stdio and HTTP mode)",
         config_resource="escape.cfg",
+        nomenclature_resource="nomenclature/escape.md",
         post_init_hint=textwrap.dedent("""\
             Next steps:
               export RUCIO_ACCOUNT=<your-escape-account>
