@@ -92,18 +92,19 @@ upstream discussion on this flow.
 
 The `/token` response includes `expires_in` set to the number of seconds
 remaining on the Rucio JWT minus a 10-minute margin (`exp − now − 600`), and a
-refresh token (see [Token refresh](#token-refresh)). MCP clients such as Claude Code honor
-this field strictly: once the countdown reaches zero the client stops attaching
-the Bearer token to requests and immediately triggers re-authentication — **the
-server is never contacted**. This means the server logs will show no
-`load_access_token` call before the 401; the 401 comes from the MCP framework's
-auth middleware, which rejects requests that arrive without a Bearer token.
+refresh token (see [Token refresh](#token-refresh)). MCP clients such as Claude
+Code honor this field strictly: once the countdown reaches zero the client stops
+attaching the Bearer token to requests and immediately triggers
+re-authentication — **the server is never contacted**. This means the server
+logs will show no `load_access_token` call before the 401; the 401 comes from
+the MCP framework's auth middleware, which rejects requests that arrive without
+a Bearer token.
 
 ### Token refresh
 
 Rucio renews a session token through `GET /auth/oidc_refresh` (header
-`X-Rucio-Auth-Token`), but only near the token's expiry and never after it,
-and only because the login asked for `offline_access` with
+`X-Rucio-Auth-Token`), but only near the token's expiry and never after it, and
+only because the login asked for `offline_access` with
 `X-Rucio-Client-Authorize-Refresh-Lifetime: 96` (hours). Measured on CMS Rucio
 with 60-minute tokens:
 
@@ -114,22 +115,22 @@ with 60-minute tokens:
 | after expiry                        | 200 with an empty `X-Rucio-Auth-Token`  |
 
 The `/token` response therefore carries a refresh token, and `expires_in` is
-reported 10 minutes early, so a client that refreshes at or a few minutes
-before the reported expiry lands inside Rucio's renewal window. A
-`refresh_token` grant calls `/auth/oidc_refresh`; Rucio's reply becomes the new
-access token, with a new refresh token wrapping it. If Rucio sends no token
-(the session already expired, or the 96-hour refresh grant ran out) the grant
-fails with `invalid_grant` and the client re-runs the full OAuth flow (steps
-1–11 in the sequence diagram above).
+reported 10 minutes early, so a client that refreshes at or a few minutes before
+the reported expiry lands inside Rucio's renewal window. A `refresh_token` grant
+calls `/auth/oidc_refresh`; Rucio's reply becomes the new access token, with a
+new refresh token wrapping it. If Rucio sends no token (the session already
+expired, or the 96-hour refresh grant ran out) the grant fails with
+`invalid_grant` and the client re-runs the full OAuth flow (steps 1–11 in the
+sequence diagram above).
 
 The refresh token is self-contained: the client id, Rucio account, scopes and
 current Rucio token, base64url-encoded behind a `rucio-mcp-rt1.` prefix. It
-grants nothing beyond the access token, since anyone holding the Rucio token
-can call `/auth/oidc_refresh` directly, and it needs no server-side state, so
+grants nothing beyond the access token, since anyone holding the Rucio token can
+call `/auth/oidc_refresh` directly, and it needs no server-side state, so
 refresh survives restarts and works across replicas.
 
-A client that makes no call for longer than a token's lifetime misses the
-window and has to authenticate again.
+A client that makes no call for longer than a token's lifetime misses the window
+and has to authenticate again.
 
 To inspect the current session token without making any tool calls, read the
 `X-Rucio-Auth-Token` value printed in the server log during the polling step
