@@ -10,6 +10,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from mcp.server.mcpserver import MCPServer
+from rucio.common.utils import parse_response
 
 from rucio_mcp.tools.ping import register
 
@@ -139,6 +140,27 @@ class TestRucioWhoami:
         assert result.structured_content is not None
         assert result.structured_content["account"] == "gstark"
         assert result.structured_content["status"] == "ACTIVE"
+
+    async def test_datetime_created_at_serializes_as_iso(
+        self,
+        registered_tools: dict[str, Callable[..., Awaitable[CallToolResult]]],
+        mock_ctx: MagicMock,
+        mock_rucio_client: MagicMock,
+        tool_text: Callable[[CallToolResult], str],
+    ) -> None:
+        # parse_response is the Rucio client's own decoder: it turns "... UTC"
+        # date strings into datetime objects.
+        mock_rucio_client.whoami.return_value = parse_response(
+            json.dumps(
+                {"account": "gstark", "created_at": "Sat, 26 Dec 2026 02:03:30 UTC"}
+            )
+        )
+        fn = registered_tools["rucio_whoami"]
+        result = await fn(ctx=mock_ctx)
+        assert result.is_error is not True
+        assert "2026-12-26 02:03:30" in tool_text(result)
+        assert result.structured_content is not None
+        assert result.structured_content["created_at"] == "2026-12-26T02:03:30"
 
     async def test_returns_error_on_exception(
         self,

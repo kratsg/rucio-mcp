@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from mcp.server.mcpserver import MCPServer
+from rucio.common.utils import parse_response
 
 from rucio_mcp.tools._helpers import parse_did
 from rucio_mcp.tools.dids import register
@@ -194,6 +196,34 @@ class TestRucioGetDid:
         )
         assert "CONTAINER" in tool_text(result)
         assert "117.74 MB" in tool_text(result)
+
+    async def test_datetime_timestamps_serialize_as_iso(
+        self,
+        registered_tools: dict[str, Callable[..., Awaitable[CallToolResult]]],
+        mock_ctx: MagicMock,
+        mock_rucio_client: MagicMock,
+        tool_text: Callable[[CallToolResult], str],
+    ) -> None:
+        # parse_response is the Rucio client's own decoder: it turns "... UTC"
+        # date strings into datetime objects.
+        mock_rucio_client.get_did.return_value = parse_response(
+            json.dumps(
+                {
+                    "scope": "user.gstark",
+                    "name": "test.dataset",
+                    "type": "DATASET",
+                    "created_at": "Sat, 26 Dec 2026 02:03:30 UTC",
+                    "updated_at": "Sat, 26 Dec 2026 02:10:24 UTC",
+                }
+            )
+        )
+        fn = registered_tools["rucio_get_did"]
+        result = await fn("user.gstark:test.dataset", ctx=mock_ctx)
+        assert result.is_error is not True
+        assert "2026-12-26 02:03:30" in tool_text(result)
+        assert result.structured_content is not None
+        assert result.structured_content["created_at"] == "2026-12-26T02:03:30"
+        assert result.structured_content["updated_at"] == "2026-12-26T02:10:24"
 
     async def test_container_hints_suggest_container_replicas(
         self,

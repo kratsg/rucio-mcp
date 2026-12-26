@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from mcp.server.mcpserver import MCPServer
+from rucio.common.utils import parse_response
 
 from rucio_mcp.tools.subscriptions import register
 
@@ -155,6 +157,36 @@ class TestRucioListSubscriptionRules:
         assert "rule-001" in tool_text(result)
         assert result.structured_content is not None
         assert result.structured_content["rules"][0]["id"] == "rule-001"
+
+    async def test_datetime_expires_at_serializes_as_iso(
+        self,
+        registered_tools: dict[str, Callable[..., Awaitable[CallToolResult]]],
+        mock_ctx: MagicMock,
+        mock_rucio_client: MagicMock,
+        tool_text: Callable[[CallToolResult], str],
+    ) -> None:
+        # parse_response is the Rucio client's own decoder: it turns "... UTC"
+        # date strings into datetime objects.
+        mock_rucio_client.list_subscription_rules.return_value = iter(
+            [
+                parse_response(
+                    json.dumps(
+                        {
+                            "id": "rule-001",
+                            "expires_at": "Sat, 02 Jan 2027 03:04:05 UTC",
+                        }
+                    )
+                )
+            ]
+        )
+        fn = registered_tools["rucio_list_subscription_rules"]
+        result = await fn("gstark", "my-sub", ctx=mock_ctx)
+        assert result.is_error is not True
+        assert "rule-001" in tool_text(result)
+        assert result.structured_content is not None
+        assert result.structured_content["rules"][0]["expires_at"] == (
+            "2027-01-02T03:04:05"
+        )
 
     async def test_passes_correct_args(
         self,

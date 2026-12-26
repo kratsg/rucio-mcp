@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt  # noqa: TC003
 from typing import Annotated, Any
 
 from mcp.server.mcpserver import Context, MCPServer  # noqa: TC002
@@ -36,7 +37,7 @@ class RucioSubscriptionRule(BaseModel):
     rse_expression: str | None = None
     account: str | None = None
     copies: int | None = None
-    expires_at: str | None = None
+    expires_at: dt.datetime | None = None
     locks_ok_cnt: int | None = None
     locks_replicating_cnt: int | None = None
     locks_stuck_cnt: int | None = None

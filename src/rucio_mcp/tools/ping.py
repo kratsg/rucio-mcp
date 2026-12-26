@@ -34,7 +34,7 @@ class RucioWhoamiResult(HintedResult):
     type: str | None = None
     email: str | None = None
     status: str | None = None
-    created_at: str | None = None
+    created_at: dt.datetime | None = None
 
 
 class RucioTokenInfoResult(HintedResult):
