@@ -262,10 +262,12 @@ the real client IP will not appear in logs.
 ### What the server does NOT do
 
 - Does **not** require operator or end-user IAM registration
-- Does **not** issue refresh tokens — when the session expires the MCP client
-  re-runs the full OAuth flow
+- Issues refresh tokens that renew the Rucio session through
+  `/auth/oidc_refresh`, inside Rucio's renewal window near expiry (see
+  [Token refresh](rucio-oauth-bridge.md#token-refresh)); once a session has
+  expired, the MCP client re-runs the full OAuth flow
 - Does **not** grant Rucio access — Rucio enforces its own authorization
 - Does **not** silently re-authenticate on 401 — `expires_in` in the `/token`
-  response matches the Rucio JWT lifetime so the MCP client re-authenticates
-  exactly when the token expires (see
+  response is the Rucio JWT lifetime minus 10 minutes, so the MCP client
+  refreshes or re-authenticates before the token expires (see
   [Session lifetime](rucio-oauth-bridge.md#session-lifetime-and-expires_in))

@@ -383,3 +383,42 @@ class TestRequestAuthUrlAccountOverride:
             await poller.request_auth_url()
 
         assert seen_headers[0]["X-Rucio-Account"] == "alice"
+
+
+class TestRefreshToken:
+    async def test_returns_new_token(self, poller: RucioOidcPoller) -> None:
+        client = _mock_client([_response(200, {"X-Rucio-Auth-Token": "new-tok"})])
+        with patch(f"{_MODULE}.httpx2.AsyncClient", return_value=client):
+            assert await poller.refresh_token("old-tok") == "new-tok"
+        _, kwargs = client.get.call_args
+        assert client.get.call_args.args[0] == "/auth/oidc_refresh"
+        assert kwargs["headers"]["X-Rucio-Auth-Token"] == "old-tok"
+        assert kwargs["headers"]["X-Rucio-Account"] == "alice"
+
+    async def test_same_token_when_too_early(self, poller: RucioOidcPoller) -> None:
+        client = _mock_client([_response(200, {"X-Rucio-Auth-Token": "old-tok"})])
+        with patch(f"{_MODULE}.httpx2.AsyncClient", return_value=client):
+            assert await poller.refresh_token("old-tok") == "old-tok"
+
+    async def test_empty_header_after_expiry_is_none(
+        self, poller: RucioOidcPoller
+    ) -> None:
+        client = _mock_client([_response(200, {"X-Rucio-Auth-Token": ""})])
+        with patch(f"{_MODULE}.httpx2.AsyncClient", return_value=client):
+            assert await poller.refresh_token("old-tok") is None
+
+    async def test_error_status_is_none(self, poller: RucioOidcPoller) -> None:
+        client = _mock_client([_response(401, {"X-Rucio-Auth-Token": "x"})])
+        with patch(f"{_MODULE}.httpx2.AsyncClient", return_value=client):
+            assert await poller.refresh_token("old-tok") is None
+
+    async def test_network_error_is_none(self, poller: RucioOidcPoller) -> None:
+        client = _mock_client(httpx2.ConnectError("down"))
+        with patch(f"{_MODULE}.httpx2.AsyncClient", return_value=client):
+            assert await poller.refresh_token("old-tok") is None
+
+    async def test_account_override(self, poller: RucioOidcPoller) -> None:
+        client = _mock_client([_response(200, {"X-Rucio-Auth-Token": "t"})])
+        with patch(f"{_MODULE}.httpx2.AsyncClient", return_value=client):
+            await poller.refresh_token("old-tok", account="bob")
+        assert client.get.call_args.kwargs["headers"]["X-Rucio-Account"] == "bob"

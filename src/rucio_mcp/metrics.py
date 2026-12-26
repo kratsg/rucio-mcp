@@ -80,7 +80,7 @@ REQUESTS_IN_PROGRESS = Gauge(
 
 BRIDGE_AUTH = Counter(
     "rucio_mcp_bridge_auth_total",
-    "Total OAuth bridge auth events by site and outcome (started|success|failure|timeout).",
+    "Total OAuth bridge auth events by site and outcome (started|success|failure|timeout|refreshed|refresh_failed).",
     ["site", "outcome"],
 )
 

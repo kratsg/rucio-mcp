@@ -145,3 +145,41 @@ class RucioOidcPoller:
                     await asyncio.sleep(interval)
 
         return await asyncio.wait_for(_loop(), timeout=timeout)
+
+    async def refresh_token(
+        self, token: str, *, account: str | None = None
+    ) -> str | None:
+        """GET /auth/oidc_refresh and return the session token Rucio sends back.
+
+        Rucio renews a session token only near its expiry, and only if the login
+        asked for ``offline_access`` (the refresh grant lives on the Rucio server,
+        for ``X-Rucio-Client-Authorize-Refresh-Lifetime`` hours). Measured on CMS
+        Rucio with 60-minute tokens: right after login the same token comes back;
+        15 minutes before expiry a new 60-minute token comes back; after expiry
+        the reply is 200 with an empty ``X-Rucio-Auth-Token``.
+
+        Returns the token in the reply (possibly *token* itself), or ``None``
+        when Rucio sent none or the request failed.
+        """
+        headers = {"X-Rucio-Auth-Token": token}
+        effective_account = account if account is not None else self.account
+        if effective_account:
+            headers["X-Rucio-Account"] = effective_account
+        try:
+            async with httpx2.AsyncClient(
+                base_url=self.auth_host, timeout=30.0, verify=_ssl_context()
+            ) as client:
+                response = await client.get("/auth/oidc_refresh", headers=headers)
+        except httpx2.HTTPError as exc:
+            _log.warning("Token refresh request failed: %s", exc)
+            return None
+        new_token: str | None = response.headers.get("X-Rucio-Auth-Token") or None
+        if response.status_code != 200 or new_token is None:
+            _log.info(
+                "Rucio declined to refresh the session token (status=%d)",
+                response.status_code,
+            )
+            return None
+        if new_token != token:
+            _log.info("Rucio issued a refreshed session token")
+        return new_token
