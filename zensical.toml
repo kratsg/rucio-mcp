@@ -14,6 +14,7 @@ nav = [
   { "Configuration" = "configuration.md" },
   { "Tools" = "tools.md" },
   { "ATLAS nomenclature" = "atlas-nomenclature.md" },
+  { "ESCAPE nomenclature" = "escape-nomenclature.md" },
   { "Contributing" = "contributing.md" },
   { "Deploying with Helm" = "helm.md" },
   { "OAuth" = ["oauth-setup.md", "rucio-oauth-bridge.md"] },
