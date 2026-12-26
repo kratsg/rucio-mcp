@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt  # noqa: TC003
 from typing import Annotated, Any
 
 from mcp.server.mcpserver import Context, MCPServer  # noqa: TC002
@@ -56,8 +57,8 @@ class RucioGetDidResult(HintedResult):
     account: str | None = None
     open: bool | None = None
     monotonic: bool | None = None
-    created_at: str | None = None
-    updated_at: str | None = None
+    created_at: dt.datetime | None = None
+    updated_at: dt.datetime | None = None
 
 
 class RucioListContentResult(PagedResult):

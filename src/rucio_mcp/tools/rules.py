@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt  # noqa: TC003
 from typing import Annotated, Any
 
 from mcp.server.mcpserver import Context, MCPServer  # noqa: TC002
@@ -69,9 +70,9 @@ class RucioGetReplicationRuleResult(HintedResult):
     locks_replicating_cnt: int | None = None
     locks_stuck_cnt: int | None = None
     error: str | None = None
-    expires_at: str | None = None
-    created_at: str | None = None
-    updated_at: str | None = None
+    expires_at: dt.datetime | None = None
+    created_at: dt.datetime | None = None
+    updated_at: dt.datetime | None = None
 
 
 class RucioListRuleHistoryResult(PagedResult):

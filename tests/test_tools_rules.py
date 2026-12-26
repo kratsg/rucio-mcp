@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from mcp.server.mcpserver import MCPServer
+from rucio.common.utils import parse_response
 
 from rucio_mcp.tools._helpers import RuleSettings
 from rucio_mcp.tools.rules import register
@@ -255,6 +257,35 @@ class TestRucioGetReplicationRule:
         result = await fn("abc123", ctx=mock_ctx)
         assert "REPLICATING" in tool_text(result)
         assert "BNL-OSG2_DATADISK" in tool_text(result)
+
+    async def test_datetime_timestamps_serialize_as_iso(
+        self,
+        registered_tools: dict[str, Callable[..., Awaitable[CallToolResult]]],
+        mock_ctx: MagicMock,
+        mock_rucio_client: MagicMock,
+        tool_text: Callable[[CallToolResult], str],
+    ) -> None:
+        # parse_response is the Rucio client's own decoder: it turns "... UTC"
+        # date strings into datetime objects.
+        mock_rucio_client.get_replication_rule.return_value = parse_response(
+            json.dumps(
+                {
+                    "id": "abc123",
+                    "state": "OK",
+                    "expires_at": "Sat, 02 Jan 2027 03:04:05 UTC",
+                    "created_at": "Sat, 26 Dec 2026 02:03:30 UTC",
+                    "updated_at": "Sat, 26 Dec 2026 02:10:24 UTC",
+                }
+            )
+        )
+        fn = registered_tools["rucio_get_replication_rule"]
+        result = await fn("abc123", ctx=mock_ctx)
+        assert result.is_error is not True
+        assert "2026-12-26 02:03:30" in tool_text(result)
+        assert result.structured_content is not None
+        assert result.structured_content["expires_at"] == "2027-01-02T03:04:05"
+        assert result.structured_content["created_at"] == "2026-12-26T02:03:30"
+        assert result.structured_content["updated_at"] == "2026-12-26T02:10:24"
 
     async def test_client_error(
         self,
